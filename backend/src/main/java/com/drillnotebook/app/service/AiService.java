@@ -108,6 +108,14 @@ public class AiService {
     private com.drillnotebook.app.service.web.NativeWebClient nativeWebClient;
     private AiSessionTitleService sessionTitles;
     private SessionContextOccupancyService contextOccupancy;
+    private ContextCoordinator contextCoordinator;
+    private ChatContextEntryService contextEntries;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setContextCoordinator(ContextCoordinator value) { this.contextCoordinator = value; }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setContextEntries(ChatContextEntryService value) { this.contextEntries = value; }
 
     @org.springframework.beans.factory.annotation.Autowired
     public void setContextOccupancy(SessionContextOccupancyService service) { this.contextOccupancy = service; }
@@ -571,7 +579,11 @@ public class AiService {
             if ("CHAT".equals(kind)) call.lease().handle().modelContext(null);
             var context = new RequestContextAnalyzer(mapper)
                     .analyze(wire, AiModelLimits.contextWindow(call.config()), kind, toolNames);
-            if ("CHAT".equals(kind)) chatTurns.recordModelContext(call.lease(), context);
+            if ("CHAT".equals(kind)) {
+                var sent = call.dispatch().plan();
+                if (sent == null) chatTurns.recordModelContext(call.lease(), context);
+                else chatTurns.recordModelContext(call.lease(), context, sent.contextGeneration(), sent.historyRevision());
+            }
             if (attempt != null) chatTurns.recordUsageContext(attempt, context);
         } catch (RuntimeException | java.sql.SQLException error) {
             log.warn("请求上下文组成未记录: {}", error.getClass().getSimpleName());
@@ -772,6 +784,7 @@ public class AiService {
                 String attempt = chatTurns.startUsage(lease, chatTarget(config), dispatch.planId());
                 try {
                     result = new AiUpstreamClient.Result(mockReply(dispatch.messages()), null, "stop");
+                    dispatch.markSent();
                 } finally {
                     chatTurns.settleUsage(attempt, null);
                 }
@@ -779,7 +792,9 @@ public class AiService {
                 result = runTurn(new TurnCall(config, lease, dispatch, dispatch.messages(), target, false, null,
                         memoryUseRequested, chatToolsActive, request.userText(), null, settings, PageSnapshot.from(body.get("pageSnapshot"))));
             }
-            ChatContextPlan sent = dispatch.markSent();
+            rememberEmptyResponse(lease, result);
+            ChatContextPlan sent = dispatch.resultPlan();
+            lease.handle().requestStage(com.drillnotebook.app.model.AiRequestDiagnostics.Stage.FINALIZING);
             ChatTurnService.FinalResult done = chatTurns.finalizeTurn(lease,
                     ChatTurnService.UpstreamReply.of(result), auditFor(sent, dispatch.legacy()));
             finalized = true;
@@ -793,7 +808,7 @@ public class AiService {
             // begin() 成功之后，配置解密、检索、组装、发送任一失败都必须把这一轮收成终态并释放句柄，
             // 否则孤儿清扫会因句柄仍在而跳过它，会话被一个永远不会完成的 RUNNING 永久占住（§7.2.1）
             if (!finalized) {
-                chatTurns.abandon(lease, "request_failed");
+                chatTurns.abandon(lease, failureReason(error), error);
             }
             throw error;
         }
@@ -823,18 +838,19 @@ public class AiService {
     public static final class StreamFailure extends RuntimeException {
         private final String requestId;
         private final long sessionId;
-        private final String code;
+        private final ChatTurnService.Failure failure;
         private final String persistenceStatus;
         private final boolean stateDurable;
         private List<ToolActivity> toolActivities = List.of();
         private com.drillnotebook.app.model.AiRecovery recovery;
+        private com.drillnotebook.app.model.ContextCompaction contextCompaction = com.drillnotebook.app.model.ContextCompaction.NONE;
 
-        StreamFailure(String requestId, long sessionId, String code, String persistenceStatus, boolean stateDurable,
+        StreamFailure(String requestId, long sessionId, ChatTurnService.Failure failure, String persistenceStatus, boolean stateDurable,
                       RuntimeException cause) {
-            super(cause.getMessage(), cause);
+            super(failure.message(), cause);
             this.requestId = requestId;
             this.sessionId = sessionId;
-            this.code = code;
+            this.failure = failure;
             this.persistenceStatus = persistenceStatus;
             this.stateDurable = stateDurable;
         }
@@ -848,8 +864,10 @@ public class AiService {
         }
 
         public String code() {
-            return code;
+            return failure.code();
         }
+
+        public ChatTurnService.Failure failure() { return failure; }
 
         public String persistenceStatus() {
             return persistenceStatus;
@@ -863,6 +881,7 @@ public class AiService {
             return toolActivities;
         }
         public com.drillnotebook.app.model.AiRecovery recovery() { return recovery; }
+        public com.drillnotebook.app.model.ContextCompaction contextCompaction() { return contextCompaction; }
     }
 
     /**
@@ -948,13 +967,17 @@ public class AiService {
             AiUpstreamClient.Result result = runTurn(new TurnCall(config, lease, dispatch, dispatch.messages(),
                     target, upstream.streaming(), listener, memoryUseRequested, chatToolsActive, request.userText(),
                     metadataSender, settings, PageSnapshot.from(body.get("pageSnapshot"))));
+            rememberEmptyResponse(lease, result);
             // 正文与思考链都为空才算无效；只有思考链（如流式中断在思考阶段）也照常落库，但不算完成
-            ChatContextPlan sent = dispatch.markSent();
+            ChatContextPlan sent = dispatch.resultPlan();
+            lease.handle().requestStage(com.drillnotebook.app.model.AiRequestDiagnostics.Stage.FINALIZING);
             ChatTurnService.FinalResult done = chatTurns.finalizeTurn(lease,
                     ChatTurnService.UpstreamReply.of(result), auditFor(sent, dispatch.legacy()));
             finalized = true;
             lastFinal = done;
             maybeAutoTitle(request, done, config);
+            if ("saved".equals(done.persistenceStatus()) && done.stateDurable())
+                lease.handle().requestStage(com.drillnotebook.app.model.AiRequestDiagnostics.Stage.SENDING);
             if (!"saved".equals(done.persistenceStatus()) || !done.stateDurable()) {
                 throw new IllegalArgumentException("本轮回复未能保存，请检查本地存储后重试");
             }
@@ -966,22 +989,41 @@ public class AiService {
         } catch (RuntimeException error) {
             // 与普通路径同一收尾责任：begin() 之后（配置解密、组装、组装后复核、发送）任一失败都要
             // 结算用量、把轮次收成 FAILED 并释放句柄，不能留下没人会放的活跃句柄（§7.2.1）
-            String code = error instanceof ChatTurnRejectException reject ? reject.code() : null;
+            var detail = ChatTurnService.Failure.from(error, lease.handle());
+            lease.handle().failure(detail);
+            log.warn("AI 轮次失败 requestId={} stage={} mainRequestAttempted={} compactionRequestAttempted={} code={} exception={}",
+                    lease.requestId(), detail.diagnostics() == null ? null : detail.diagnostics().stage(),
+                    lease.handle().requestDiagnostics().mainRequestAttempted(), lease.handle().requestDiagnostics().compactionRequestAttempted(),
+                    detail.code(), error.getClass().getSimpleName());
             if (!finalized) {
                 chatTurns.settleUsage(attempt, null);
-                lastFinal = chatTurns.abandon(lease, "request_failed");
+                lastFinal = chatTurns.abandon(lease, failureReason(error), error);
             }
             // 收尾事实跟着异常一起出去：error 帧要带 persistenceStatus/stateDurable（§4.2 末段），
             // 只带一句 message 的话，前端无法区分"这轮已作废"和"这轮可能还在跑"。
-            StreamFailure failure = new StreamFailure(lease.requestId(), lease.sessionId(), code,
+            StreamFailure failure = new StreamFailure(lease.requestId(), lease.sessionId(), detail,
                     lastFinal == null ? "failed" : lastFinal.persistenceStatus(),
                     lastFinal != null && lastFinal.stateDurable(), error);
             // 保存失败时，仍向当前客户端交代内存中已经确认的写入；未结束的操作只报未知。
             failure.toolActivities = lease.handle().toolActivities().stream()
                     .map(item -> "RUNNING".equals(item.state()) ? item.unknown() : item).toList();
             failure.recovery = lease.handle().recovery();
+            failure.contextCompaction = lease.handle().contextCompaction().settled();
             throw failure;
         }
+    }
+
+    private static String failureReason(RuntimeException error) {
+        if (error instanceof ChatTurnRejectException rejected)
+            return List.of("STORAGE_UNAVAILABLE", "CONTEXT_STORAGE_FAILED").contains(rejected.code()) ? "context_storage_failed" : "context_rejected";
+        return "request_failed";
+    }
+
+    private static void rememberEmptyResponse(ChatTurnService.Lease lease, AiUpstreamClient.Result result) {
+        if (lease.handle().failure() == null && result.terminalObserved() && result.text().isBlank()
+                && !result.captureLimited() && !result.downstreamGone() && !lease.handle().cancelRequested())
+            lease.handle().failure(new ChatTurnService.Failure("EMPTY_RESPONSE",
+                    "AI 服务返回内容为空（模型可能只返回了思考过程，请重试或换模型）", lease.handle().requestDiagnostics()));
     }
 
     /** 流式收尾：把这一轮的统一结果与身份一起交出，done 帧与普通响应共用 {@link #chatResponse} 的字段集。 */
@@ -1030,9 +1072,14 @@ public class AiService {
             if (next != null) plan = next;
         }
 
+        private ChatContextPlan lastSentPlan;
+
         ChatContextPlan markSent() {
-            return plan == null ? null : plan.withDispatchState(ContextAudit.DISPATCH_SENT);
+            lastSentPlan = plan == null ? null : plan.withDispatchState(ContextAudit.DISPATCH_SENT);
+            return lastSentPlan;
         }
+
+        ChatContextPlan resultPlan() { return lastSentPlan == null ? plan : lastSentPlan; }
     }
 
     private Dispatch prepare(Map<String, Object> body, TurnRequest request, ChatTurnService.Lease lease,
@@ -1054,28 +1101,25 @@ public class AiService {
         RetrievalCall call = retrieve(body.get("retrievalOptions"), request.userText());
         // 工具模式由模型自行检索记忆：关闭同一轮的词法记忆预注入，避免同一事实被注入两次。
         Map<String, Object> memoryOptions = chatToolsActive && chatTools.stream().anyMatch(ChatTool::requiresMemory)
-                ? Map.of("use", false)
+                ? Map.of("use", Boolean.TRUE.equals(mapValue(body.get("memoryOptions")).get("use")), "inject", false)
                 : mapValue(body.get("memoryOptions"));
         try {
             ChatContextPlan plan = contexts.plan(lease, request.userText(), call.hits(),
                     mapValue(body.get("pageContext")), memoryOptions,
                     contextWindowOf(config), true,
-                    AiModelLimits.output(config, Math.min(settings.requestOutputTokens(), contextWindowOf(config) / 2)));
+                    AiModelLimits.output(config, Math.min(settings.requestOutputTokens(), contextWindowOf(config) / 2)),
+                    chatTarget(config), apiFormatOf(config), config.model());
             return call.notice() == null ? plan : plan.withExtraNotices(List.of("RETRIEVAL_UNAVAILABLE"));
-        } catch (ChatTurnRejectException error) {
-            chatTurns.abandon(lease, "context_rejected");
-            throw error;
         } catch (java.sql.SQLException error) {
-            chatTurns.abandon(lease, "context_storage_failed");
             throw new ChatTurnRejectException(503, "STORAGE_UNAVAILABLE", "上下文暂时读不到，本轮未外发", Map.of());
         }
     }
 
     /** 发送前复核（§4.5）：版本变了就丢掉旧计划，返回可重试的 CONTEXT_CHANGED，绝不把旧 metadata 绑到新请求。 */
     private void requirePlanStillCurrent(Dispatch dispatch, ChatTurnService.Lease lease) {
-        if (dispatch.plan() == null || contexts.matches(dispatch.plan())) return;
-        chatTurns.abandon(lease, "context_changed");
-        throw new ChatTurnRejectException(409, "CONTEXT_CHANGED", "会话内容或授权已变化，请重新发送本轮",
+        if (dispatch.plan() == null || contexts.matchesForDispatch(dispatch.plan())) return;
+        // The owner catches and finalizes once, with the concrete error; early finalization would lose it.
+        throw new ChatTurnRejectException(409, "CONTEXT_CHANGED", "会话内容或授权已变化，请重试本轮",
                 Map.of("retryable", true));
     }
 
@@ -1273,7 +1317,10 @@ public class AiService {
         result.put("replayed", replayed);
         result.put("reply", reply);
         result.put("toolActivities", chatTurns.toolActivities(requestId, masterPassword));
+        result.put("processSegments", chatTurns.processSegments(requestId, masterPassword));
         result.put("recovery", chatTurns.recovery(requestId, masterPassword).orElse(null));
+        result.put("failure", chatTurns.failure(requestId, masterPassword).orElse(null));
+        result.put("contextCompaction", chatTurns.contextCompaction(requestId, masterPassword));
         if (plan != null) {
             result.put("citations", plan.citations());
             result.put("memoryContext", plan.memoryContext());
@@ -1384,9 +1431,6 @@ public class AiService {
         }
     }
 
-    private record BufferedDelta(String type, String text) {
-    }
-
     /**
      * 普通与 SSE 共用的一轮上游循环：每次请求单独计量、发送前复核计划，工具调用只在内存续写中流转。
      * 轮次的 begin/finalize 仍由调用方各做一次，这里只负责请求级结算。
@@ -1395,6 +1439,7 @@ public class AiService {
         var prefix=new StringBuilder();var prefixReasoning=new StringBuilder();
         try{return runTurnLoop(call,prefix,prefixReasoning);}
         catch(RuntimeException error){
+            call.lease().handle().failure(ChatTurnService.Failure.from(error, call.lease().handle()));
             if(prefix.isEmpty()&&prefixReasoning.isEmpty())throw error;
             return combine(prefix,prefixReasoning,new AiUpstreamClient.Result("","","stream_error",false,false,false,AiUpstreamClient.Usage.unknown()));
         }
@@ -1428,23 +1473,27 @@ public class AiService {
             messages.add(Math.max(0, messages.size()-1), Map.of("role", "user", "content",
                     call.pageSnapshot().locator(call.lease().requestId(), toolsByName.containsKey("read_current_page"))));
         }
-        DeltaBuffer buffer = toolMode ? new DeltaBuffer() : null;
         AiTurnBudget limits = SessionExecution.CURRENT.get() == null ? new AiTurnBudget(call.settings())
                 : SessionExecution.CURRENT.get().budget;
         int finalReserve = Math.min(Math.min(call.target().maxTokens(), call.settings().finalOutputTokens()),
-                Math.max(256, AiModelLimits.availableOutput(call.config(), messages, tools) / 2));
+                Math.max(256, AiModelLimits.contextWindow(call.config()) / 4));
         String stopReason = null;
         List<ToolActivity> activities = new ArrayList<>(call.lease().handle().toolActivities());
+        List<com.drillnotebook.app.model.ProcessSegment> segments = call.lease().handle().processSegments();
         var execution=SessionExecution.CURRENT.get();
         var steering=execution==null?null:execution.steering;
         List<SessionExecution.Supplement> supplements=List.of();
         String currentUserText=call.userText();
         AiRetryPolicy retry = new AiRetryPolicy(call.settings().retry());
+        com.drillnotebook.app.model.PreparedRequest pendingPrepared = null;
+        AiUpstreamClient.Upstream pendingTarget = null;
+        int contextRecoveryAttempts = 0;
+        int contextInputCeiling = 0;
         while (true) {
             if (call.lease().handle().cancelRequested()) return new AiUpstreamClient.Result(prefix.toString(), prefixReasoning.toString(), "aborted");
             requirePlanStillCurrent(call.dispatch(), call.lease());
-            if(steering!=null&&supplements.isEmpty())supplements=steering.take(false,prefix.length());
-            if(!supplements.isEmpty()){
+            if(pendingPrepared==null&&steering!=null&&supplements.isEmpty())supplements=steering.take(false,prefix.length());
+            if(pendingPrepared==null&&!supplements.isEmpty()){
                 for(var supplement:supplements){
                     PageSnapshot snapshot = PageSnapshot.from(supplement.body().get("pageSnapshot"));
                     String supplementId = string(supplement.body(), "requestId", "");
@@ -1456,7 +1505,6 @@ public class AiService {
             }
             if (!tools.isEmpty()) {
                 stopReason = limits.stopReason(finalReserve);
-                if (stopReason == null && AiModelLimits.availableOutput(call.config(), messages, tools) < finalReserve + 1024) stopReason = "budget_context";
             }
             if (!tools.isEmpty() && stopReason != null) {
                 tools = List.of();
@@ -1467,18 +1515,17 @@ public class AiService {
             if (!activities.isEmpty()) emitToolActivity(call, activities, "answer");
             int seconds = limits.requestSeconds();
             if (seconds <= 0) return combine(prefix,prefixReasoning,budgetStopped("budget_time"));
-            int requested = stopReason == null ? call.target().maxTokens() : finalReserve;
-            int budget = Math.min(limits.allocation(requested, tools.isEmpty() ? 0 : finalReserve),
-                    AiModelLimits.availableOutput(call.config(), messages, tools));
-            if (budget <= 0) return combine(prefix,prefixReasoning,budgetStopped(stopReason == null ? "budget_output" : stopReason));
-            budget=limits.reserve(budget);
-            if(budget<=0) return combine(prefix,prefixReasoning,budgetStopped("budget_output"));
-            AiUpstreamClient.Upstream target = withMaxTokens(call.target(), budget);
-            String attempt = null;
-            if (buffer != null) buffer.clear();
+            int requested = stopReason == null ? Math.min(call.target().maxTokens(), Math.max(256, AiModelLimits.contextWindow(call.config()) / 2)) : finalReserve;
+            int allocation = pendingTarget == null ? limits.allocation(requested, tools.isEmpty() ? 0 : finalReserve) : pendingTarget.maxTokens();
+            if (allocation <= 0) return combine(prefix,prefixReasoning,budgetStopped(stopReason == null ? "budget_output" : stopReason));
+            // Reserve the actual main request only after compaction has finished using the shared ledger.
+            int budget = 0;
+            AiUpstreamClient.Upstream target = withMaxTokens(call.target(), allocation);
+            var attempt = new java.util.concurrent.atomic.AtomicReference<String>();
             long start = System.currentTimeMillis();
             AiUpstreamClient.Result result;
-            boolean permit=false, invoked=false;
+            boolean permit=false;
+            var invoked = new java.util.concurrent.atomic.AtomicBoolean();
             final var sending=supplements;
             var acknowledged=new java.util.concurrent.atomic.AtomicBoolean();
             var attemptText=new StringBuilder();var attemptReasoning=new StringBuilder();
@@ -1490,12 +1537,74 @@ public class AiService {
                 call.lease().handle().modelContextOutputTokens((long) responseTextTokens.tokens() + responseReasoningTokens.tokens());
                 if (call.lease().handle().recovery() != null) emitRecovery(call, null);
                 if(steering!=null&&!sending.isEmpty()&&acknowledged.compareAndSet(false,true))steering.received(sending);
-                if(buffer==null){if("text".equals(type))attemptText.append(text);else if("reasoning".equals(type))attemptReasoning.append(text);}
-                var listener=buffer==null?call.listener():buffer;
+                // 每次响应的增量都实时下发；以工具调用结束的响应稍后整体移入过程步骤。
+                if("text".equals(type))attemptText.append(text);else if("reasoning".equals(type))attemptReasoning.append(text);
+                var listener=call.listener();
                 return listener==null||listener.onDelta(type,text);
             };
             try {
-                AiModelLimits.validate(call.config(), messages, tools, budget);
+                if (pendingPrepared == null) {
+                    call.lease().handle().requestStage(com.drillnotebook.app.model.AiRequestDiagnostics.Stage.PREPARING);
+                    if (contextCoordinator != null && call.dispatch().plan() != null) {
+                        var acceptedPlan = call.dispatch().plan();
+                        var compactionBudget = new AiCompactionBudget(limits, finalReserve);
+                        ContextCoordinator.View view;
+                        boolean completedCompaction = false;
+                        try {
+                            view = contextCoordinator.prepare(acceptedPlan, call.lease(), messages, target, tools, call.stream(),
+                                    AiModelLimits.contextWindow(call.config()), call.settings().context(), upstream(),
+                                    new ContextCoordinator.SummaryCaller() {
+                                        public int allocation(int requested) { return compactionBudget.allocation(requested); }
+                                        public AiUpstreamClient.Result call(AiUpstreamClient.Upstream summaryTarget, com.drillnotebook.app.model.PreparedRequest summaryRequest) {
+                                            return runCompaction(call, limits, compactionBudget, summaryTarget, summaryRequest);
+                                        }
+                                    },
+                                     () -> contexts.matchesForDispatch(acceptedPlan), contextInputCeiling);
+                            if (view.compressed()) {
+                                completedCompaction = true;
+                                chatTurns.recordContextCompactionSuccess(call.lease());
+                            }
+                            // A usable fallback resumes the answer phase; a summary error is no longer current.
+                            if ((completedCompaction || call.lease().handle().contextCompacting())
+                                    && call.lease().handle().recovery() != null) emitRecovery(call, null);
+                        } finally {
+                            if (call.lease().handle().contextCompacting() || completedCompaction) emitCompaction(call, false);
+                        }
+                        messages = new ArrayList<>(view.messages());
+                        int remaining = limits.allocation(allocation, tools.isEmpty() ? 0 : finalReserve);
+                        boolean toolsReduced = false;
+                        if (remaining < 256 && !tools.isEmpty()) {
+                            stopReason = "budget_output"; tools = List.of(); toolsReduced = true;
+                            messages.add(Map.of("role", "system", "content", "本轮工具已停止（budget_output）。请依据已有结果给出最终回答，不再调用工具。"));
+                            remaining = limits.allocation(finalReserve, 0);
+                        }
+                        if (remaining <= 0) throw new ChatTurnRejectException(409, "CONTEXT_COMPACTION_BUDGET", "压缩后没有剩余回答预算，原历史已保留", Map.of());
+                        target = withMaxTokens(call.target(), remaining);
+                        pendingPrepared = remaining == allocation && !toolsReduced ? view.prepared()
+                                : upstream().prepare(target, messages, tools, call.stream(), AiModelLimits.contextWindow(call.config()), "CHAT");
+                        var finalWindow = ContextWindowBudget.of(AiModelLimits.contextWindow(call.config()), target.maxTokens(), call.settings().context()).reducedTo(contextInputCeiling);
+                        finalWindow.requireFits(pendingPrepared.context().estimatedInputTokens());
+                        var next = acceptedPlan.withPreparedView(messages, pendingPrepared.context(),
+                                finalWindow.hardInput(),
+                                view.checkpoint() == null ? null : view.checkpoint().row().revision(),
+                                view.checkpoint() == null ? List.of() : view.checkpoint().sources(), view.notices());
+                        if (view.checkpoint() == null) next = next.withContinuationRevision(acceptedPlan.continuationRevision());
+                        call.dispatch().refreshPlan(next);
+                    } else {
+                        pendingPrepared = upstream().prepare(target, messages, tools, call.stream(), AiModelLimits.contextWindow(call.config()), "CHAT");
+                        ContextWindowBudget.of(AiModelLimits.contextWindow(call.config()), allocation, call.settings().context()).requireFits(pendingPrepared.context().estimatedInputTokens());
+                    }
+                    pendingTarget = target;
+                } else target = pendingTarget;
+                call.lease().handle().requestStage(com.drillnotebook.app.model.AiRequestDiagnostics.Stage.SENDING);
+                budget = limits.reserve(target.maxTokens());
+                if (budget != target.maxTokens()) {
+                    limits.release(budget); budget = 0;
+                    return combine(prefix,prefixReasoning,budgetStopped("budget_output"));
+                }
+                seconds = limits.requestSeconds();
+                if (seconds <= 0 || call.lease().handle().cancelRequested()) throw new IllegalStateException("会话已停止或超时");
+                requirePlanStillCurrent(call.dispatch(), call.lease());
                 if(SessionExecution.CURRENT.get()!=null) {
                     while(!(permit=SessionExecution.UPSTREAM.tryAcquire(100,java.util.concurrent.TimeUnit.MILLISECONDS))) {
                         if(call.lease().handle().cancelRequested() || limits.secondsLeft()<=0) throw new IllegalStateException("会话已停止或超时");
@@ -1503,42 +1612,61 @@ public class AiService {
                     seconds=limits.requestSeconds();
                     if(seconds<=0 || call.lease().handle().cancelRequested()) throw new IllegalStateException("会话已停止或超时");
                 }
-                attempt=chatTurns.startUsage(call.lease(),
-                        UsageRepository.targetFingerprint(target.baseUrl(), target.apiFormat(), target.model()),
-                        call.dispatch().planId());
-                recordRequestContext(attempt, target.anthropic()
-                        ? upstream().buildAnthropicRequest(target, messages, call.stream(), tools)
-                        : upstream().buildChatCompletionRequest(target, messages, call.stream(), tools), call, "CHAT", toolsByName.keySet());
-                invoked=true;
                 var recovery = retry.starting();
                 if (recovery != null) emitRecovery(call, recovery);
                 if(steering!=null&&!sending.isEmpty())steering.sending(sending);
-                result = upstream().callWithTools(target, messages, tools, call.stream(),
-                        receiver, seconds,
-                        call.lease().handle());
+                final var sentTarget = target;
+                result = upstream().callPrepared(target, pendingPrepared, receiver, seconds, call.lease().handle(), prepared -> {
+                    emitMetadata(call.activitySender(), call.dispatch(), call.lease());
+                    // The permit wait and metadata delivery can outlive the earlier revision check.
+                    requirePlanStillCurrent(call.dispatch(), call.lease());
+                }, prepared -> {
+                    call.dispatch().markSent();
+                    if (invoked.compareAndSet(false, true)) attempt.set(chatTurns.startUsage(call.lease(),
+                            UsageRepository.targetFingerprint(sentTarget.baseUrl(), sentTarget.apiFormat(), sentTarget.model()),
+                            call.dispatch().planId()));
+                    recordRequestContext(attempt.get(), prepared.body(), call, "CHAT", toolsByName.keySet());
+                });
                 if(steering!=null&&!sending.isEmpty()&&(result.terminalObserved()||!result.text().isBlank()||!result.toolCalls().isEmpty())&&acknowledged.compareAndSet(false,true))steering.received(sending);
                 supplements=List.of();
             } catch (RuntimeException error) {
                 AiUpstreamException upstreamError = error instanceof AiUpstreamException failure ? failure : null;
                 var partial = upstreamError == null ? null : upstreamError.partial();
                 var usage = partial == null ? null : partial.usage();
+                boolean emptyContextRefusal = upstreamError != null && upstreamError.contextWindowExceeded()
+                        && (partial == null || partial.text().isBlank() && (partial.reasoning() == null || partial.reasoning().isBlank())
+                            && partial.toolCalls().isEmpty() && partial.thinkingBlocks().isEmpty() && !partial.captureLimited() && !partial.downstreamGone())
+                        && attemptText.isEmpty() && attemptReasoning.isEmpty()
+                        && responseTextTokens.tokens() == 0 && responseReasoningTokens.tokens() == 0
+                        && (usage == null || usage.outputTokens() == null || usage.outputTokens() == 0);
                 boolean rejected = upstreamError != null && partial == null
-                        && (upstreamError.kind() == AiUpstreamException.Kind.NETWORK || upstreamError.getMessage().startsWith("HTTP "));
-                if (invoked && !rejected) limits.consume(usage, budget); else limits.release(budget);
-                if (attempt != null) chatTurns.settleUsage(attempt, usage);
-                recordTurnContext(call, usage);
-                recordModelOutput(call, partial);
-                if (buffer != null && partial != null) {
-                    replay(call, buffer, partial);
-                    prefix.append(partial.text()); prefixReasoning.append(partial.reasoning() == null ? "" : partial.reasoning());
-                } else { prefix.append(attemptText); prefixReasoning.append(attemptReasoning); }
-                if (upstreamError != null) {
+                        && (upstreamError.kind() == AiUpstreamException.Kind.NETWORK || upstreamError.getMessage().startsWith("HTTP "))
+                        || emptyContextRefusal && (usage == null || !usage.hasAny());
+                if (invoked.get() && !rejected) limits.consume(usage, budget); else limits.release(budget);
+                chatTurns.settleUsage(attempt.get(), usage);
+                if (invoked.get()) {
+                    recordTurnContext(call, usage);
+                    recordModelOutput(call, partial);
+                }
+                prefix.append(attemptText); prefixReasoning.append(attemptReasoning);
+                if (upstreamError != null && invoked.get()) {
                     // 等待时释放全局上游并发槽，其他会话仍能正常请求。
                     if (permit) { SessionExecution.UPSTREAM.release(); permit = false; }
                     // 插话交付未确认时不能自动重发同一份补充指令。
                     if (steering != null && !sending.isEmpty() && !acknowledged.get()) {
                         emitRecovery(call, retry.view(upstreamError, "failed", null));
                         throw error;
+                    }
+                    // Only a refused request with no generated output can be rebuilt. Closed tool steps stay in messages.
+                    if (emptyContextRefusal
+                            && contextCoordinator != null && call.dispatch().plan() != null && call.settings().context().autoCompact()
+                            && pendingPrepared != null && contextRecoveryAttempts < 2) {
+                        requirePlanStillCurrent(call.dispatch(), call.lease());
+                        contextRecoveryAttempts++;
+                        contextInputCeiling = Math.max(1, (int) ((long) pendingPrepared.context().estimatedInputTokens() * 3 / 4));
+                        pendingPrepared = null; pendingTarget = null;
+                        supplements = List.of();
+                        continue;
                     }
                     if (retry.canRetry(upstreamError)) {
                         if (!awaitRetry(call, limits, retry, upstreamError)) {
@@ -1548,11 +1676,17 @@ public class AiService {
                                     false, false, cancelled, AiUpstreamClient.Usage.unknown()));
                         }
                         if (partial != null && !partial.text().isBlank()) {
-                            messages.add(Map.of("role", "assistant", "content", partial.text()));
-                            messages.add(Map.of("role", "user", "content", "上次响应中断。请从已经给出的回答末尾继续，不要重复已有内容。"
+                            var recoveryMessages = new ArrayList<Map<String, Object>>();
+                            var answer = new LinkedHashMap<String, Object>(); answer.put("role", "assistant"); answer.put("content", partial.text());
+                            if (!partial.thinkingBlocks().isEmpty()) answer.put("anthropic_thinking", partial.thinkingBlocks());
+                            recoveryMessages.add(answer);
+                            recoveryMessages.add(Map.of("role", "user", "content", "应用续接说明：上次响应中断。请从已经给出的回答末尾继续，不要重复已有内容。"
                                     + "沿用当前问题及已确认的工具结果，已经完成的写入不要重复执行；未确认的操作先核对。"));
+                            messages.addAll(saveModelSegment(call, recoveryMessages, "RECOVERY", Math.max(0, prefix.length() - partial.text().length()), partial.text().length()));
+                            pendingPrepared = null; pendingTarget = null;
                         }
-                        supplements = List.of();
+                        // A frozen HTTP retry cannot accept or acknowledge a newly queued supplement.
+                        if (pendingPrepared == null) supplements = List.of();
                         continue;
                     }
                     emitRecovery(call, retry.view(upstreamError, "failed", null));
@@ -1560,56 +1694,63 @@ public class AiService {
                 throw error;
             } catch(InterruptedException error) {
                 Thread.currentThread().interrupt(); limits.release(budget);
-                if(attempt!=null) chatTurns.settleUsage(attempt,null);
+                chatTurns.settleUsage(attempt.get(),null);
                 throw new IllegalStateException("会话已中断",error);
             } finally {
                 if(permit) SessionExecution.UPSTREAM.release();
             }
-            limits.consume(result.usage(), budget);
-            chatTurns.settleUsage(attempt, result.usage());
-            recordTurnContext(call, result.usage());
-            recordModelOutput(call, result);
+            if (invoked.get()) limits.consume(result.usage(), budget); else limits.release(budget);
+            pendingPrepared = null; pendingTarget = null;
+            chatTurns.settleUsage(attempt.get(), result.usage());
+            if (invoked.get()) {
+                recordTurnContext(call, result.usage());
+                recordModelOutput(call, result);
+            }
             log.info("AI 请求：耗时 {}ms textLen={} reasoningLen={} finish={} terminal={} captureLimited={}",
                     System.currentTimeMillis() - start,
                     result.text() == null ? 0 : result.text().length(),
                     result.reasoning() == null ? 0 : result.reasoning().length(),
                     result.finishReason(), result.terminalObserved(), result.captureLimited());
             if ("deadline".equals(result.finishReason())) {
-                return combine(prefix,prefixReasoning,replay(call, buffer, withFinishReason(result, limits.secondsLeft() <= 1 ? "budget_time"
-                        : (result.text().isBlank() && result.reasoning().isBlank() ? "request_timeout_idle" : "request_timeout"))));
+                return combine(prefix,prefixReasoning,withFinishReason(result, limits.secondsLeft() <= 1 ? "budget_time"
+                        : (result.text().isBlank() && result.reasoning().isBlank() ? "request_timeout_idle" : "request_timeout")));
             }
-            if (result.downstreamGone() || result.captureLimited()) return combine(prefix,prefixReasoning,replay(call, buffer, result));
-            if (!result.terminalObserved()) return combine(prefix,prefixReasoning,replay(call, buffer, withFinishReason(result, "stream_error")));
+            if (result.downstreamGone() || result.captureLimited()) return combine(prefix,prefixReasoning,result);
+            if (!result.terminalObserved()) return combine(prefix,prefixReasoning,withFinishReason(result, "stream_error"));
             retry.complete();
             if (call.lease().handle().recovery() != null) emitRecovery(call, null);
             if (!toolMode || result.toolCalls().isEmpty()) {
-                if(combine(prefix,prefixReasoning,result).captureLimited())return combine(prefix,prefixReasoning,replay(call,buffer,result));
+                if(combine(prefix,prefixReasoning,result).captureLimited())return combine(prefix,prefixReasoning,result);
                 var next=steering==null||stopReason!=null||"length".equals(result.finishReason())?List.<SessionExecution.Supplement>of():steering.take(true,prefix.length()+result.text().length());
                 if(!next.isEmpty()){
-                    replay(call,buffer,result);
                     prefix.append(result.text());prefixReasoning.append(result.reasoning()==null?"":result.reasoning());
                     var previousAnswer=new LinkedHashMap<String,Object>();
                     previousAnswer.put("role","assistant");previousAnswer.put("content",result.text().isBlank()?"[已完成当前步骤]":result.text());
                     if(!result.thinkingBlocks().isEmpty())previousAnswer.put("anthropic_thinking",result.thinkingBlocks());
-                    messages.add(previousAnswer);
+                    messages.addAll(saveModelSegment(call, List.of(previousAnswer), "ASSISTANT_SEGMENT", prefix.length() - result.text().length(), result.text().length()));
                     supplements=next;continue;
                 }
-                return combine(prefix,prefixReasoning,replay(call, buffer, stopReason == null || "length".equals(result.finishReason())
-                        ? result : withFinishReason(result, stopReason)));
+                return combine(prefix,prefixReasoning,stopReason == null || "length".equals(result.finishReason())
+                        ? result : withFinishReason(result, stopReason));
+            }
+            // 这次响应转去调用工具：已实时显示的思考与过渡正文移入过程步骤，回答区回到已确认前缀。
+            if (!result.text().isEmpty() || result.reasoning() != null && !result.reasoning().isEmpty()) {
+                var appended = com.drillnotebook.app.model.ProcessSegment.append(segments, activities.size(), result.reasoning(), result.text());
+                if (appended != segments) {
+                    segments = appended;
+                    chatTurns.recordProcessSegments(call.lease(), segments);
+                }
+                emitProcess(call, segments, prefix.toString(), prefixReasoning.toString());
             }
             // 已关闭工具后供应商仍返回调用，不能执行或把空内容当作完成。
             if (tools.isEmpty()) return combine(prefix,prefixReasoning,budgetStopped(stopReason == null ? "unexpected_tool_calls" : stopReason));
-            List<Map<String, Object>> batch = new ArrayList<>(messages);
-            batch.add(assistantToolMessage(result));
-            for (AiUpstreamClient.ToolCall toolCall : result.toolCalls()) {
-                batch.add(toolResultMessage(toolCall.id(), "{\"status\":\"CONTEXT_LIMIT\",\"incomplete\":true}"));
-            }
-            if (AiModelLimits.availableOutput(call.config(), batch, List.of()) < finalReserve + 1024) {
-                limits.stop("budget_context");
-                continue;
-            }
             if(!limits.tryStage()) { limits.stop("budget_stages"); continue; }
-            messages.add(assistantToolMessage(result));
+            call.lease().handle().requestStage(com.drillnotebook.app.model.AiRequestDiagnostics.Stage.TOOLS);
+            var stepMessages = new ArrayList<Map<String, Object>>();
+            stepMessages.add(assistantToolMessage(result));
+            var step = contextEntries == null || call.dispatch().plan() == null ? null
+                    : contextEntries.save(call.lease(), call.target(), call.dispatch().plan().contextGeneration(), "TOOL_STEP", stepMessages, false, null, prefix.length(), 0);
+            boolean memoryForgotten = false;
             for (AiUpstreamClient.ToolCall toolCall : result.toolCalls()) {
                 if (call.lease().handle().cancelRequested()) return new AiUpstreamClient.Result(prefix.toString(), prefixReasoning.toString(), "aborted");
                 ChatTool selected = toolsByName.get(toolCall.name());
@@ -1640,31 +1781,116 @@ public class AiService {
                                     new WebSearchService.TurnContext(limits.secondsLeft() * 1000, nativeWebExecutor(call, limits, finalReserve)))));
                     limits.observe(toolCall, payload.json(), mapper);
                 }
-                // 成对保留该批所有调用/结果，容量不足时只缩减读结果，写入确认永不改写。
-                int resultIndex = messages.size();
-                batch.set(resultIndex, toolResultMessage(toolCall.id(), payload.json()));
-                if (AiModelLimits.availableOutput(call.config(), batch, List.of()) < finalReserve + 1024) {
-                    if (selected == null || !selected.writes()) {
-                        payload = errorPayload("CONTEXT_LIMIT", selected == null ? "facts" : selected.resultKey());
-                        batch.set(resultIndex, toolResultMessage(toolCall.id(), payload.json()));
-                    }
-                    limits.stop("budget_context");
-                }
-                // 先保留工具的实际结果，再刷新上下文；刷新失败也不能抹掉已确认写入。
+                stepMessages.add(toolResultMessage(toolCall.id(), payload.json()));
+                // A confirmed business result stays visible even if its encrypted context step cannot be saved.
                 if (tracked) {
                     activities.set(activityIndex, payload.outcomeUnknown() ? activity.unknown()
                             : activity.finished(payload.json(), (System.nanoTime() - activityStart) / 1_000_000));
                     chatTurns.recordToolActivities(call.lease(), activities);
                     emitToolActivity(call, activities, "tools");
                 }
+                if (step != null) step = contextEntries.save(call.lease(), call.target(), call.dispatch().plan().contextGeneration(),
+                        "TOOL_STEP", stepMessages, stepMessages.size() == result.toolCalls().size() + 1, step);
                 if (executed && selected != null && selected.mutatesMemory()) {
                     call.dispatch().refreshPlan(contexts.refreshAfterMemoryWrite(call.dispatch().plan()));
                 } else if (executed && payload.vaultChanged()) {
                     call.dispatch().refreshPlan(contexts.refreshAfterMemoryForget(call.dispatch().plan()));
+                    memoryForgotten = true;
                 }
-                messages.add(toolResultMessage(toolCall.id(), payload.json()));
+            }
+            // Only a fully received and fully closed step is sent; partial checkpoints remain recovery evidence.
+            ChatContextEntryService.validateClosed(stepMessages);
+            if (step == null) messages.addAll(stepMessages);
+            else messages.addAll(step.forCurrent());
+            if (memoryForgotten && contextCoordinator != null) {
+                var restored = contexts.restoreAfterMemoryForget(call.dispatch().plan(), call.lease(), messages,
+                        AiModelLimits.contextWindow(call.config()), UsageRepository.targetFingerprint(call.target().baseUrl(), call.target().apiFormat(), call.target().model()),
+                        call.target().apiFormat(), call.target().model(), call.target().maxTokens());
+                call.dispatch().refreshPlan(restored);
+                messages = new ArrayList<>(restored.messages());
             }
         }
+    }
+
+    private List<Map<String, Object>> saveModelSegment(TurnCall call, List<Map<String, Object>> messages, String kind, int offset, int characters) {
+        if (contextEntries == null || call.dispatch().plan() == null) return messages;
+        return contextEntries.save(call.lease(), call.target(), call.dispatch().plan().contextGeneration(), kind,
+                messages, true, null, offset, characters).forCurrent();
+    }
+
+    /** Frozen summary retries have their own lifecycle within the same turn's bounded budget. */
+    private AiUpstreamClient.Result runCompaction(TurnCall call, AiTurnBudget limits, AiCompactionBudget compactionBudget,
+            AiUpstreamClient.Upstream target, com.drillnotebook.app.model.PreparedRequest prepared) {
+        var retry = new AiRetryPolicy(call.settings().retry());
+        if (!call.lease().handle().contextCompacting()) emitCompaction(call, true);
+        while (true) {
+            int requested = target.maxTokens();
+            if (compactionBudget.allocation(requested) < requested) throw new ChatTurnRejectException(409,
+                    "CONTEXT_COMPACTION_BUDGET", "剩余输出预算不足以压缩上下文，原历史已保留", Map.of());
+            int reserved = limits.reserve(requested);
+            if (reserved != requested) { limits.release(reserved); throw new IllegalStateException("上下文压缩预算不足"); }
+            var attempt = new java.util.concurrent.atomic.AtomicReference<String>();
+            boolean permit = false, settled = false;
+            var invoked = new java.util.concurrent.atomic.AtomicBoolean();
+            try {
+                while (SessionExecution.CURRENT.get() != null && !(permit = SessionExecution.UPSTREAM.tryAcquire(100, java.util.concurrent.TimeUnit.MILLISECONDS))) {
+                    if (call.lease().handle().cancelRequested() || compactionBudget.requestSeconds() <= 0)
+                        throw new ChatTurnRejectException(409, "CONTEXT_COMPACTION_TIMEOUT", "上下文压缩已停止或超时，原历史已保留", Map.of());
+                }
+                int seconds = compactionBudget.requestSeconds();
+                if (seconds <= 0 || call.lease().handle().cancelRequested()) throw new ChatTurnRejectException(409,
+                        "CONTEXT_COMPACTION_TIMEOUT", "上下文压缩已停止或超时，原历史已保留", Map.of());
+                requirePlanStillCurrent(call.dispatch(), call.lease());
+                var recovery = retry.starting();
+                if (recovery != null) emitRecovery(call, recovery);
+                var result = upstream().callPrepared(target, prepared, null, seconds, call.lease().handle(),
+                        request -> requirePlanStillCurrent(call.dispatch(), call.lease()), request -> {
+                            if (invoked.compareAndSet(false, true)) attempt.set(chatTurns.startUsage(call.lease(),
+                                    UsageRepository.targetFingerprint(target.baseUrl(), target.apiFormat(), target.model()),
+                                    call.dispatch().planId(), UsageRepository.PURPOSE_CONTEXT_COMPACT));
+                            recordRequestContext(attempt.get(), request.body(), call, "CONTEXT_COMPACT", Set.of());
+                        });
+                if (!result.terminalObserved() && !result.downstreamGone() && !result.captureLimited()
+                        && !call.lease().handle().cancelRequested())
+                    throw AiUpstreamException.disconnected("deadline".equals(result.finishReason()) ? "上下文摘要请求超时" : "上下文摘要响应中断", result);
+                chatTurns.settleUsage(attempt.get(), result.usage());
+                if (invoked.get()) limits.consume(result.usage(), reserved); else limits.release(reserved);
+                settled = true;
+                if (call.lease().handle().recovery() != null) emitRecovery(call, null);
+                return result;
+            } catch (InterruptedException error) {
+                Thread.currentThread().interrupt(); limits.release(reserved);
+                chatTurns.settleUsage(attempt.get(), null);
+                throw new IllegalStateException("上下文压缩已中断", error);
+            } catch (RuntimeException error) {
+                var failure = error instanceof AiUpstreamException e ? e : null;
+                var partial = failure == null ? null : failure.partial();
+                var usage = partial == null ? null : partial.usage();
+                boolean rejected = failure != null && partial == null && (failure.kind() == AiUpstreamException.Kind.NETWORK
+                        || failure.getMessage().startsWith("HTTP "));
+                if (!settled) {
+                    if (invoked.get() && !rejected) limits.consume(usage, reserved); else limits.release(reserved);
+                    chatTurns.settleUsage(attempt.get(), usage);
+                }
+                if (permit) { SessionExecution.UPSTREAM.release(); permit = false; }
+                if (failure != null && retry.canRetry(failure) && !call.lease().handle().cancelRequested()
+                        && compactionBudget.allocation(requested) >= requested
+                        && awaitRetry(call, limits, retry, failure, compactionBudget::millisLeft)) continue;
+                if (failure != null && !failure.contextWindowExceeded())
+                    emitRecovery(call, retry.view(failure, call.lease().handle().cancelRequested() ? "stopped" : "failed", null));
+                throw error;
+            } finally {
+                if (permit) SessionExecution.UPSTREAM.release();
+            }
+        }
+    }
+
+    private static void emitCompaction(TurnCall call, boolean running) {
+        call.lease().handle().contextCompacting(running);
+        if (call.activitySender() == null) return;
+        try { call.activitySender().accept(Map.of("sessionId", call.lease().sessionId(), "requestId", call.lease().requestId(),
+                "phase", running ? "compacting" : "answer", "contextCompaction", call.lease().handle().contextCompaction())); }
+        catch (RuntimeException error) { call.lease().handle().requestCancel(); throw error; }
     }
 
     /** Extra native-model retrieval requests use the accepted model and the same stage/time/output/usage ledger. */
@@ -1701,13 +1927,16 @@ public class AiService {
                         while (!(permit = SessionExecution.UPSTREAM.tryAcquire(100, java.util.concurrent.TimeUnit.MILLISECONDS))) context.check();
                     }
                     context.check();
+                    var body = com.drillnotebook.app.service.web.NativeWebClient.request(call.target().model(),
+                            "anthropic_messages".equals(caps.protocol()), fetch, query, urls, allocation);
+                    var prepared = new com.drillnotebook.app.model.PreparedRequest(body, mapper.writeValueAsString(body),
+                            new RequestContextAnalyzer(mapper).analyze(body, AiModelLimits.contextWindow(call.config()), "NATIVE_WEB", java.util.Set.of("web_search", "web_fetch")), false);
+                    ContextWindowBudget.of(AiModelLimits.contextWindow(call.config()), allocation, call.settings().context()).requireFits(prepared.context().estimatedInputTokens());
                     attempt = chatTurns.startUsage(call.lease(), UsageRepository.targetFingerprint(call.target().baseUrl(),
                             caps.protocol(), call.target().model()), call.dispatch().planId());
-                    recordRequestContext(attempt, com.drillnotebook.app.service.web.NativeWebClient.request(call.target().model(),
-                            "anthropic_messages".equals(caps.protocol()), fetch, query, urls, allocation), call,
-                            "NATIVE_WEB", java.util.Set.of("web_search", "web_fetch"));
+                    recordRequestContext(attempt, prepared.body(), call, "NATIVE_WEB", java.util.Set.of("web_search", "web_fetch"));
                     invoked = true;
-                    var response = nativeWebClient.call(call.target(), fetch, query, urls, count, allocation, context);
+                    var response = nativeWebClient.callPrepared(call.target(), fetch, urls, count, prepared, context);
                     usage = response.usage();
                     return response.result();
                 } catch (com.drillnotebook.app.service.web.WebFailure failure) {
@@ -1717,6 +1946,8 @@ public class AiService {
                 } catch (InterruptedException failure) {
                     Thread.currentThread().interrupt();
                     throw new com.drillnotebook.app.service.web.WebFailure(com.drillnotebook.app.service.web.WebFailure.Code.CANCELLED);
+                } catch (com.fasterxml.jackson.core.JsonProcessingException failure) {
+                    throw new com.drillnotebook.app.service.web.WebFailure(com.drillnotebook.app.service.web.WebFailure.Code.UPSTREAM_ERROR);
                 } finally {
                     if (permit) SessionExecution.UPSTREAM.release();
                     if (invoked && !rejected) limits.consume(usage, allocation); else limits.release(allocation);
@@ -1777,23 +2008,30 @@ public class AiService {
         var event = new LinkedHashMap<String, Object>();
         event.put("requestId", call.lease().requestId()); event.put("sessionId", call.lease().sessionId());
         event.put("recovery", recovery);
-        event.put("phase", recovery == null ? "answer" : "network".equals(recovery.kind()) ? "network" : "reconnecting");
+        event.put("phase", call.lease().handle().contextCompacting() ? "compacting"
+                : recovery == null ? "answer" : "network".equals(recovery.kind()) ? "network" : "reconnecting");
         try { call.activitySender().accept(event); }
         catch (RuntimeException failure) { call.lease().handle().requestCancel(); throw failure; }
     }
 
     private static boolean awaitRetry(TurnCall call, AiTurnBudget limits, AiRetryPolicy retry, AiUpstreamException error) {
-        long delay = Math.min(retry.delay(error, System.currentTimeMillis()), limits.secondsLeft() * 1000);
+        return awaitRetry(call, limits, retry, error, () -> limits.secondsLeft() * 1000);
+    }
+
+    private static boolean awaitRetry(TurnCall call, AiTurnBudget limits, AiRetryPolicy retry, AiUpstreamException error,
+                                      java.util.function.LongSupplier millisLeft) {
+        if (millisLeft.getAsLong() <= 0) return false;
+        long delay = Math.min(retry.delay(error, System.currentTimeMillis()), millisLeft.getAsLong());
         long until = System.currentTimeMillis() + delay;
         emitRecovery(call, retry.view(error, "waiting", until));
         Object wake = new Object();
         call.lease().handle().bindAbortHook(() -> { synchronized (wake) { wake.notifyAll(); } });
         try {
             synchronized (wake) {
-                while (!call.lease().handle().cancelRequested() && limits.secondsLeft() > 0 && System.currentTimeMillis() < until)
+                while (!call.lease().handle().cancelRequested() && millisLeft.getAsLong() > 0 && System.currentTimeMillis() < until)
                     wake.wait(Math.min(100, Math.max(1, until - System.currentTimeMillis())));
             }
-            if (call.lease().handle().cancelRequested() || limits.secondsLeft() <= 0) return false;
+            if (call.lease().handle().cancelRequested() || millisLeft.getAsLong() <= 0) return false;
             retry.pending(error);
             return true;
         } catch (InterruptedException interrupted) {
@@ -2015,33 +2253,17 @@ public class AiService {
         }
     }
 
-    private static AiUpstreamClient.Result replay(TurnCall call, DeltaBuffer buffer, AiUpstreamClient.Result result) {
-        if (buffer == null || call.listener() == null) return result;
-        for (BufferedDelta delta : buffer.deltas()) {
-            if (!call.listener().onDelta(delta.type(), delta.text())) {
-                return new AiUpstreamClient.Result(result.text(), result.reasoning(), "aborted",
-                        result.terminalObserved(), result.captureLimited(), true, result.usage(), result.toolCalls());
-            }
-        }
-        return result;
-    }
-
-    /** 工具轮次的增量先缓存；只有确定是最终回答时才回放，工具参数与结果永远不进 SSE。 */
-    private static final class DeltaBuffer implements AiUpstreamClient.StreamListener {
-        private final List<BufferedDelta> deltas = new ArrayList<>();
-
-        @Override
-        public boolean onDelta(String type, String text) {
-            if (text != null && !text.isEmpty()) deltas.add(new BufferedDelta(type, text));
-            return true;
-        }
-
-        void clear() {
-            deltas.clear();
-        }
-
-        List<BufferedDelta> deltas() {
-            return deltas;
+    /** 过程步骤全量 + 回答区应回到的已确认前缀；参数与工具结果永远不进 SSE。 */
+    private static void emitProcess(TurnCall call, List<com.drillnotebook.app.model.ProcessSegment> segments,
+                                    String reply, String reasoning) {
+        if (call.activitySender() == null) return;
+        try {
+            call.activitySender().accept(Map.of("requestId", call.lease().requestId(),
+                    "sessionId", call.lease().sessionId(), "processSegments", List.copyOf(segments),
+                    "reply", reply, "reasoning", reasoning));
+        } catch (RuntimeException error) {
+            call.lease().handle().requestCancel();
+            throw error;
         }
     }
 

@@ -238,11 +238,16 @@ export interface RetrievalOptions {
 export type TurnResult = ChatResultView & { requestId: string };
 
 export interface ChatMessage {
+  failure?: import('./aiStream').ChatFailure | null;
+  contextCompacting?: boolean;
+  contextCompaction?: import('./aiStream').ContextCompaction;
   recovery?: import('./aiRecovery').AiRecovery | null;
   roundNumber?: number;
   supplements?: import('./chatQueue').ChatSupplement[];
   toolActivities?: import('./toolActivity').ToolActivity[];
   toolPhase?: import('./toolActivity').ToolPhase;
+  /** 已结束步骤的思考与过渡正文，展示在折叠的过程里。 */
+  processSegments?: import('./processSegment').ProcessSegment[];
   id?: number;
   role: 'user' | 'assistant' | 'system';
   content: string | ChatContentPart[];

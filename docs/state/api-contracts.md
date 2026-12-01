@@ -158,8 +158,12 @@
 | `retry.streamRetries` | 5 | 0–100；0 关闭回答重连 |
 | `retry.networkPersistent` | true | 布尔；持续等待网络，仍受整轮时间和停止约束 |
 | `retry.networkRetries` | 5 | 0–100；仅有限断网模式使用，0 关闭断网重试 |
+| `context.autoCompact` | true | 布尔；自动压缩上下文，与记忆开关独立 |
+| `context.thresholdPercent` | 80 | 65–95 的整数；压缩后目标约 60% |
 
 v0.8.1 将上述四项嵌套在 `values.retry` / `defaults.retry`。旧持久化 JSON 缺少 retry 时补默认值；旧客户端 PUT 未提交 retry 时保留当前已保存配置。显式提交时须提供完整四项并严格校验类型 / 范围，原 revision 冲突规则继续生效；不新增 schema 或改变已有预算。
+
+v0.8.3 在同一 JSON 增加 `values.context / defaults.context`，不增加设置接口。旧持久化 JSON 缺 context 时补默认；旧客户端 PUT 省略 context 时保留已保存配置。显式提交必须是仅含 autoCompact / thresholdPercent 的完整对象，严格校验布尔、整数和范围，null / 缺字段 / 字符串数字 / 未知字段拒绝；关闭自动压缩时阈值仍须有效。设置随本轮受理快照冻结，保存后不改变运行中的轮次。
 
 输出预算按各请求实际 output usage 累计，缺少 usage 时仅在执行预算中保守扣除分配额度。工具阶段/执行/输出达限后撤工具，并保留一次最终回答请求；接近总期限提前收口。相同工具名、规范化参数和相同结果连续达到阈值才判无进展；模型上下文容量仍可提前收紧执行。
 
@@ -175,7 +179,7 @@ v0.8.1 将上述四项嵌套在 `values.retry` / `defaults.retry`。旧持久化
 
 searchProvider / fetchProvider 分别为 `auto|tavily|tinyfish`，默认 auto，preferNative 默认 false。`keys` 以供应商名为键，每家只有一份 `{apiKey?,clear?}`；空密钥保留，明确 clear=true 删除，不允许同时删除和修改，选择自定义服务须有可用密钥。明文输入只用于后端加密与实际请求，不在 GET、测试结果、页面上下文或活动摘要回显。配置坏值 / 未知字段拒绝，不用默认值掩盖。
 
-测试使用固定公开查询与 URL，成功要求有效来源 / 正文，不能以握手或 HTTP 200 代替；能力错误独立返回。原生优先按本轮受理的模型、端点与协议执行，测试草稿不另发原生模型请求。连接模型公开元数据增加 `nativeWeb:{search,fetch,protocol}`，protocol 为 none / anthropic_messages / openai_responses；不代表账户权限已验证。支持矩阵见[规格](../work/web-search/spec.md#原生联网支持矩阵)。
+测试使用固定公开查询与 URL，成功要求有效来源 / 正文，不能以握手或 HTTP 200 代替；能力错误独立返回。原生优先按本轮受理的模型、端点与协议执行，测试草稿不另发原生模型请求。连接模型公开元数据增加 `nativeWeb:{search,fetch,protocol}`，protocol 为 none / anthropic_messages / openai_responses；不代表账户权限已验证。支持矩阵见[规格](../archive/v0.8.2/web-search/spec.md#原生联网支持矩阵)。
 
 ### 3.2 对话
 
@@ -212,21 +216,29 @@ v2 请求核心字段：
 - 同一会话同一时刻只允许一个 `RUNNING` 轮次；v2 同 requestId、同输入的重试复用原收据与结果，输入改变返回 `409 REQUEST_ID_CONFLICT`。直接向聊天接口提交忙碌会话的另一条请求仍返回 `409 SESSION_BUSY`；前端人工排队改走 §3.4.1 队列接口，与工具派发按序接续。尚无记录的请求 ID 仍须满足 UUIDv7 时效要求。
 - `retryOf` 是 v2 顶层可选字段，指向同一会话中要重新回答的当前 requestId。v0.8.2 起重新生成使用新 requestId，在同一事务中复用原 turnId / userMessageId / assistantMessageId，替换原回答，不追加问答；原提问与完整附件必须一致，可通过 §3.3 的只读接口取得。按受理时的目标会话模型与本次页面快照生成，以原轮次为上下文截止点，不带入其后问答。原消息时间与顺序保留，本次重新受理冻结新的运行配置；自动恢复仍共用正在运行的原请求与预算。
 - 原地重试将被替换 requestId 写入 `ai_chat_retry_receipt`，旧 ID 返回 `409 TURN_SUPERSEDED`，details 带 `replacementRequestId` 和 sessionId。同新 requestId 的重发仍复用本次收据；资料写入工具可沿当前轮次与旧回执的 retryOf 链查重，参数改变仍拒绝冲突。历史累计用量包含原轮次各次尝试的实测记录，不能把旧 ID 作为另一条新消息再次执行。
+- 已受理请求在没有正文时失败，也保存稳定助手消息身份；统一结果、SSE error、轮次状态与历史助手行额外返回 `failure?:{code,message,diagnostics?}`。code 只接受最多 80 字符的大写错误码，否则为 REQUEST_FAILED；message 复用上游脱敏及 4,000 字符限长（可追加省略号），随 result metadata 加密保存，已清理记录不返回。`diagnostics` 为 `{stage,mainRequestAttempted,compactionRequestAttempted}`，stage 仅接受 PREPARING / COMPACTING / SENDING / TOOLS / FINALIZING；两个布尔值记录本轮到达 HTTP 发送边界的事实，不能作为供应商接收确认。未尝试主请求时提示「主模型请求尚未发出」，摘要调用不等于主调用；旧记录缺诊断保持未知。前端在原回答内显示一次具体错误并保留重新生成入口，优先于通用中断说明。普通 / 非流式备用通道的 HTTP 错误也须核对同一请求状态；只有确认未受理的重试才恢复原回答，未知状态不自动重发。
 
 SSE 事件格式：`event:<name>` + `data:<json>`；事件名：
 
 | 事件 | 载荷 | 说明 |
 |---|---|---|
-| `text` | `{ text }` | 回答增量；身份由本连接 metadata 确认 |
-| `reasoning` | `{ text }` | 思考增量 |
-| `metadata` | 含 `requestId`、`planId`、`recovery?` 等 | 本轮计划与恢复状态；前端据此登记请求 ID |
+| `text` | `{ text }` | 回答增量，在每次模型响应期间实时发送；身份由本连接 metadata 确认 |
+| `reasoning` | `{ text }` | 思考增量，同样实时发送 |
+| `metadata` | 含 `requestId`、`planId`、`recovery?`、`contextCompaction?` 等 | 本轮计划、恢复与压缩状态；前端据此登记请求 ID |
 | `tool_activity` | `{requestId, sessionId, toolActivities, phase}` | 有界活动快照；phase 为 tools / answer，精确读取等待期间可为 waiting |
-| `done` | 普通 chat 响应字段，额外含 reasoning | 顶层含 requestId/sessionId/status/persistenceStatus/stateDurable、finishReason、toolActivities、recovery? 及上下文/用量字段 |
-| `error` | `{message, partial, requestId?, sessionId?, code?, persistenceStatus?, stateDurable?, toolActivities?, recovery?}` | 如实保留身份、保存状态、恢复原因与已确认活动 |
+| `process` | `{requestId, sessionId, processSegments, reply, reasoning}` | 一次响应以工具调用结束时发送：步骤全量快照，以及回答 / 思考区应回到的已确认前缀 |
+| `done` | 普通 chat 响应字段，额外含 reasoning | 顶层含 requestId/sessionId/status/persistenceStatus/stateDurable、finishReason、toolActivities、processSegments、recovery?、contextCompaction? 及上下文/用量字段 |
+| `error` | `{message, partial, requestId?, sessionId?, code?, persistenceStatus?, stateDurable?, toolActivities?, recovery?, contextCompaction?}` | 如实保留身份、保存状态、恢复原因、已确认活动与压缩成功事实 |
 
 若流在没有 `done` / `error` 的情况下 EOF，客户端必须用 `requestId` 查询轮次状态，不能把占位内容当作完成。
 
+过程步骤 `processSegments` 的每项为 `{anchor, reasoning, text, truncated}`：一次以工具调用结束的模型响应留下的思考与过渡正文，anchor 是步骤结束时已有的工具活动数（展示在序号更大的工具行之前）。全部步骤文本合计最多 65,536 UTF-8 字节、256 步，超出时最后一步 `truncated=true`。步骤只用于展示，随 result metadata 加密保存，不进入发给模型的消息、摘要来源或工具回执；最终 `reply` / `reasoning` 仍只含最后一次响应。客户端收到 `process` 后整体替换步骤，并把回答 / 思考区重置为事件中的 `reply` / `reasoning`。普通与流式结果、`GET /ai/turns/{requestId}`、历史助手消息和运行快照同样返回该字段，已清理内容或旧记录为空数组；v2 重新订阅先补发一帧 `process`，再补发当前步骤已累计的增量。
+
 SSE 每 10 秒发送注释心跳，不再固定五分钟关闭。v2 任务由后端持有，断连只取消订阅，任务继续；客户端从运行快照或同 requestId 查询恢复，停止必须显式调用。旧 v1 保留断连取消的兼容行为。关闭模型正文流式不关闭活动事件。`finishReason` 包含 `budget_stages/executions/output/time/context/repeated`、`request_timeout`、`request_timeout_idle`、`stream_error` 等；达限后的「继续」使用新 requestId 和可见后续消息，不自动重放原工具。
+
+压缩状态为 `contextCompaction:{running:boolean,completed:boolean}`。running 表示当前执行中，completed 表示本轮确实发布过合格检查点；2026-11-16 起不再把 running=false 当成成功。首份检查点生成时的 metadata 例为 `{sessionId,requestId,phase:"compacting",contextCompaction:{running:true,completed:false}}`，发布并保存完成进度后发送 `phase:"answer",contextCompaction:{running:false,completed:true}`。本轮此前已经成功、又开始压缩时两个字段可以同时为 true；停止或后续失败只清除 running，不抹去已有成功事实。
+
+运行快照、普通 / SSE 终态、轮次查询及历史助手消息保留 completed；进度随现有 result metadata 加密保存，服务重建后仍可恢复。旧记录缺少 completed 时按 false 处理。前端运行时显示「正在压缩上下文…」，成功后保留「上下文已自动压缩」；只有 running 结束且没有成功事实时不显示完成标识。现有取消接口同时取消摘要请求。
 
 #### 3.2.1 对话内记忆工具
 
@@ -313,7 +325,7 @@ SSE 每 10 秒发送注释心跳，不再固定五分钟关闭。v2 任务由后
 - 目录结果在共享 64 KiB 硬上限前使用 60 KiB 软预算；Unicode 元数据导致超量时减少条目并返回 `byteLimited=true/hasMore=true/incomplete=true`，nextOffset 依据实际返回数量推进，续页不丢项。片段足够时可直接引用，需要前后文才调用 ID 读取工具。
 - 正文使用 `offset?`、`maxChars?`（默认 4000 / 最大 8000 Unicode 码点）、`version?`；不接受 query/limit。返回单条 items，含定位字段、`text/version/offset/endOffset/totalChars`，顶层含 `version/hasMore/nextOffset?/incomplete`。offset > 0 必须带上次 version；版本变化返回 STALE，重新从 0 读取。目录不接受 maxChars/version/variant。offset 范围为 0–10,000,000。
 - 已保存的笔记、知识点 current、题目 / 错题正文额外返回 `updateVersion`，用于 §3.2.6 更新校验，与分页 `version` 区分。知识点 original / summary 与页面快照不提供更新版本。指定 notebookId / bankId 的目录返回 `container:{type,id,title,description?,sourceLink,updateVersion,truncated}`，即使目录为空也可取得容器信息；容器文本最多 2000 码点。
-- 笔记字面匹配使用现有 `retrieval_chunk` 文本的参数化 LIKE 查询，摘要优先取实际命中分块；混合查询复用既有 FTS5、embedding 空间与授权，不新增索引或资料副本。后续正文读取继续用明确 ID 与 version，保留公式、表格及嵌入题目快照；文件/视频/图片只提供引用或描述，不解析附件字节。完整范围与验证见[v0.8.2 清单](v0.8.2-features.md)。
+- 笔记字面匹配使用现有 `retrieval_chunk` 文本的参数化 LIKE 查询，摘要优先取实际命中分块；混合查询复用既有 FTS5、embedding 空间与授权，不新增索引或资料副本。后续正文读取继续用明确 ID 与 version，保留公式、表格及嵌入题目快照；文件/视频/图片只提供引用或描述，不解析附件字节。完整范围与验证见[v0.8.2 清单](../archive/v0.8.2/features.md)。
 - `pageSnapshot` 字段为 `kind/title/route/capturedAt/markdown/selection/isDraft/truncated` 和可选 `pageId/notebookId/pointId/bankId/questionId/selectedIds`。kind 为 none/note/knowledge/bank/quiz/wrong/manual；时间为 ISO Instant；路由限应用业务路径。正文最多 32000、选区 2000、标题 200、路由 500 码点，selectedIds 最多 20 个正整数；超限前端截短并标 truncated，后端拒绝非法输入。返回明确采集时间、草稿和截断状态。数据库中的明确目标已删除返回 NOT_FOUND；空业务页返回空 text 与说明，缺快照返回 UNAVAILABLE。
 - 快照绑定提交，排队后切页不改变原目标；插话单独保存请求标识，默认读取仍是主消息。模型工具关闭时只提示尚未看到页面正文，不恢复整页自动注入。
 - 常见状态为 OK、NO_MATCH、NOT_FOUND、STALE、INVALID_ARGUMENT、UNAVAILABLE；失败返回空 items 与 incomplete=true，不泄露底层异常。hasMore 控制续读，incomplete 也可表示提交时已截断。
@@ -428,7 +440,7 @@ v2、模型有效 tools=true 且对应全局权限开启时提供；不依赖记
 
 默认 search 为 Exa → Tavily Keyless，fetch 为本地正文 → Exa → Tavily，只为缺失 URL 尝试后续服务。每次远程尝试 ≤10 秒，整个工具 ≤20 秒并受本轮剩余时间约束；匿名每家每次操作至多尝试一次，按能力记录内存冷却并尊重 Retry-After。安全拒绝、参数错误和停止不降级；自定义及已支持的原生服务失败直接反馈，不静默更换远程供应商。原生模型额外请求共享预算、并发与用量账本。
 
-仅公开 HTTP(S)、80 / 443，连接时 DNS 和每次重定向均校验，最多 5 次重定向；拒绝本机 / 私网 / 元数据及危险地址。正常网页响应解压后 ≤1 MiB，服务响应 ≤2 MiB，不使用浏览器 Cookie、缓存或代理凭证。错误可为 AUTH_REQUIRED / RATE_LIMITED / QUOTA_EXHAUSTED / COOLDOWN / TIME_LIMIT / NETWORK_ERROR / UNSAFE_URL / EMPTY_CONTENT / LOGIN_REQUIRED / CONTENT_TOO_LARGE / UNSUPPORTED_CONTENT / UPSTREAM_ERROR / KEY_UNAVAILABLE，连同实际路径返回；不把业务错误当 NO_MATCH。详细协议与真实实测边界见[规格](../work/web-search/spec.md)和 [QA](../work/web-search/qa.md)。
+仅公开 HTTP(S)、80 / 443，连接时 DNS 和每次重定向均校验，最多 5 次重定向；拒绝本机 / 私网 / 元数据及危险地址。正常网页响应解压后 ≤1 MiB，服务响应 ≤2 MiB，不使用浏览器 Cookie、缓存或代理凭证。错误可为 AUTH_REQUIRED / RATE_LIMITED / QUOTA_EXHAUSTED / COOLDOWN / TIME_LIMIT / NETWORK_ERROR / UNSAFE_URL / EMPTY_CONTENT / LOGIN_REQUIRED / CONTENT_TOO_LARGE / UNSUPPORTED_CONTENT / UPSTREAM_ERROR / KEY_UNAVAILABLE，连同实际路径返回；不把业务错误当 NO_MATCH。详细协议与真实实测边界见[规格](../archive/v0.8.2/web-search/spec.md)和 [QA](../archive/v0.8.2/web-search/qa.md)。
 
 ### 3.3 轮次状态与上下文
 
@@ -452,11 +464,33 @@ v2 状态查询同时覆盖尚未建立轮次的派发收据。运行中返回 a
 
 有可读的已保存审计时，`GET /ai/turns/{requestId}/context` 在原响应 / audit 上增加 `requestContexts` 和 `usage`。沿用原记录存在、清理和解锁检查，读取不建计划、不重放工具、不调用模型；来源正文仍通过现有 preview 接口显式读取。
 
-- `requestContexts:{items,totalRequests,hasMore,nextBeforeAttemptId,limit}`，limit 固定 50。默认最新 50 条 SENT / SETTLED / UNKNOWN 的对应 CHAT 请求，页内升序；`?beforeAttemptId=<本轮 attempt ID>` 读取更早页。关联当前 requestId 及旧原地重试回执，totalRequests 不受分页限制；错误 / 跨轮游标返回 400 `CONTEXT_REQUEST_CURSOR_INVALID`。
-- 每项包含 `attemptId,operationId,ordinal,createdAt,settledAt,state,usageSource`、归一化的 `inputTokens,outputTokens,cacheReadTokens,cacheMissTokens,totalTokens` 及各字段的 `*Complete` 标志，以及 `context`。SENT 未结算时实测字段为 null；部分回报只代表已知下界。
-- `context` 为版本 1 的 `RequestContextAudit` 或 null，字段为 `schemaVersion,estimatorVersion,model,kind,estimatedInputTokens,contextWindow,categories,detailsTruncated`，kind 为 CHAT / NATIVE_WEB。每分类包含 `kind,estimatedTokens,itemCount,items:[{key,name,estimatedTokens}]`；固定类别为 SYSTEM / TOOL_DEFINITIONS / USER / INJECTED_CONTEXT / ASSISTANT / TOOL_CALLS / TOOL_RESULTS / IMAGE / OTHER。
+- `requestContexts:{items,totalRequests,hasMore,nextBeforeAttemptId,limit}`，limit 固定 50。默认最新 50 条 SENT / SETTLED / UNKNOWN 的对应 CHAT / CONTEXT_COMPACT 请求，页内升序；`?beforeAttemptId=<本轮 attempt ID>` 读取更早页。关联当前 requestId 及旧原地重试回执，totalRequests 不受分页限制；错误 / 跨轮游标返回 400 `CONTEXT_REQUEST_CURSOR_INVALID`。
+- 每项包含 `attemptId,operationId,purpose,ordinal,createdAt,settledAt,state,usageSource`、归一化的 `inputTokens,outputTokens,cacheReadTokens,cacheMissTokens,totalTokens` 及各字段的 `*Complete` 标志，以及 `context`。purpose 为 CHAT / CONTEXT_COMPACT；SENT 未结算时实测字段为 null，部分回报只代表已知下界。
+- `context` 为版本 1 的 `RequestContextAudit` 或 null，字段为 `schemaVersion,estimatorVersion,model,kind,estimatedInputTokens,contextWindow,categories,detailsTruncated`，kind 为 CHAT / NATIVE_WEB / CONTEXT_COMPACT。每分类包含 `kind,estimatedTokens,itemCount,items:[{key,name,estimatedTokens}]`；固定类别为 SYSTEM / TOOL_DEFINITIONS / USER / INJECTED_CONTEXT / ASSISTANT / TOOL_CALLS / TOOL_RESULTS / IMAGE / OTHER。
 - 组成是最终请求体的本地估算，明细最多 256 项 / 32 KiB，只含数字、位置与允许的工具名；分类总数 / 合计不因截明细而减少。分项在 UI 标 `≈`，不按实测总量缩放或用来填补缺失实测。旧记录或无法读取的组成返回 null。
-- `usage` 为本轮所有已结算 / UNKNOWN 请求的累计，字段口径与下面的 `cumulative` 相同，包含工具、自动恢复、原生联网及旧原地重试尝试。正在发送的 SENT 请求只进入请求列表，未结算用量不造数；累计不取最后一次 done 的快照代替。
+- `usage` 为本轮所有已结算 / UNKNOWN 请求的累计，字段口径与下面的 `cumulative` 相同，包含工具、自动恢复、原生联网、上下文压缩及旧原地重试尝试。正在发送的 SENT 请求只进入请求列表，未结算用量不造数；累计不取最后一次 done 的快照代替。
+
+#### 3.3.2 上下文管理与压缩（v0.8.3）
+
+管理路径在每次主请求、工具往返和断流续答前预检最终协议请求；HTTP 重试复用同一冻结正文。窗口 W、实际输出 R 与 `M=max(512,floor(W/10))` 得到 `H=W-R-M`，软门槛为 `min(floor(W×thresholdPercent/100),H)`，目标为 `min(floor(W×60%),H)`。自动压缩关闭时仍执行硬预算检查，不自动裁掉必需输入。
+
+历史投影不受前端 500 条驻留或旧 32 轮限制。先按身份分页校验来源，再只读取未覆盖的合格正文；正文达到 16,384 轮 / 32 MiB、元数据超过 262,144 条或扫描超过 30 秒保护返回 `413 CONTEXT_SCAN_LIMIT`，单轮步骤超读取范围为 `CONTEXT_HISTORY_SCAN_LIMIT`；不把未读部分当作空历史继续发送。
+
+通用摘要保留 `goal / constraints / decisions / completed / pending / unknown / sources / receipts`。摘要请求关闭工具，只使用本轮同一聊天目标，共用停止、时间、并发和输出预算；主输出在摘要结束后重新计算、预检并实际预留。摘要 HTTP 重试独立持有冻结请求与计数，沿用原重试配置，不进入主回答重试循环。一次准备的摘要总时长最多 120 秒、单请求最多 60 秒，并为最终回答保留输出及 5–60 秒时间，实际仍取整轮剩余额度内的值。
+
+大来源组按角色、消息序号、偏移与总长度完整有序分片，所有必要片段成功后才加入覆盖；窗口超限时缩小摘要批次，分片从未完成的位置重试，最多 3 次按约 2/3 减量。每段校验终态、全部字段、来源以及模型 receipts 为空；完整写回执由程序独立提取、保存和校验，最终视图满足预算、来源仍有效且未停止时原子发布。原始消息与附件不因压缩删除。
+
+主请求收到明确窗口拒绝且没有正文、思考或工具调用输出时，自动压缩开启才允许在同一轮最多两次收紧输入目标至上次估算的 75%，重新准备后发送；已成功工具结果继续保留，已有输出或未确认插话不走该恢复。普通网络重试仍使用冻结正文。摘要 length / max_tokens 截断时重做一次完整来源，持续截断再减小来源组或完整分片；所有请求仍受窗口、时间、输出和每次准备 32 次调用限制。
+
+检查点 continuation-v2 / payload schema 2 的 retained 保存完整回执及规则命中的关键用户原话。模型仅见操作计数和最近八条回执，摘要 receipts 为空数组；完整来源覆盖与用户原话不依赖模型照抄。来源改动共同失效，旧 continuation-v1 从原历史重建。受保护原话超过上限返回 CONTEXT_EVIDENCE_TOO_LARGE，不截句或静默丢弃；规则保护不等于语义无损。
+
+后续可选压缩失败时，可以发布已经完整生成且满足硬预算的有效候选，内部记录 `CONTEXT_COMPACTION_TARGET_NOT_REACHED` 后继续回答；未完成来源不加入覆盖。没有可用候选时，只有完整原视图仍合法且可容纳才允许回退，否则明确拒绝外发。合法回退清除过时摘要 recovery，硬失败保留具体错误；停止、来源冲突和存储异常不能发布候选。
+
+普通可用请求不依赖新压缩专用的锚点 / 边界读取。可选压缩的本地读取、租约获取或发布失败时，来源未变化且完整原视图仍可容纳则继续发送原视图，不使用未发布摘要，不标记完成；无法合法回退时保留本地原因并拒绝主请求。发送前复核 SQL 失败为 503 / CONTEXT_STORAGE_FAILED，实际版本 / 授权变化仍为 CONTEXT_CHANGED；复核不提前收尾，错误由请求所有者统一保存。
+
+主要拒绝码为 `CONTEXT_TOO_LARGE`、`CONTEXT_CHANGED`、`CONTEXT_STORAGE_FAILED`、`CONTEXT_COMPACTION_STOPPED / TIMEOUT / CONFLICT / BUDGET / INEFFECTIVE / FAILED`、`CONTEXT_SUMMARY_INCOMPLETE / INVALID / TOO_LARGE / TRUNCATED`、`CONTEXT_COVERAGE_TOO_LARGE`、`CONTEXT_EVIDENCE_TOO_LARGE`、`CONTEXT_STEP_TOO_LARGE` 和 `HISTORY_STORAGE_FULL`；均保持原始历史。存储异常也不能发布半份检查点。已确认业务写入的成功活动先保留，后续步骤存储失败不改写已确认结果。
+
+来源预览仍走既有 POST 接口，只接受该轮 selected 的来源键，最多 5 项、每项 160 码点。新增 CONTINUATION 为聊天加密的有效续接摘要，STEP 为有界加密步骤；旧 SUMMARY 仍指 vault 摘要。预览重新检查截止点、来源版本、generation、权限与记忆边界，变化后返回不可用，不读取任意会话或绕过解锁。
 
 ### 3.4 会话与历史
 
@@ -475,7 +509,7 @@ v2 状态查询同时覆盖尚未建立轮次的派发收据。运行中返回 a
 | POST | `/ai/history/cleanup/preview` / `cleanup` | 清理预览 / 执行 |
 | GET | `/ai/sessions/{id}/export` | 导出会话 |
 
-轮次状态和历史助手消息返回 `toolActivities` 与 `finishReason`，有失败 / 停止恢复事实时附 `recovery`；旧消息缺少活动时返回空列表。删除会话或清理历史仅断开相应来源证据，保留已保存长期记忆及原来源类型；删除笔记本的 NOTEBOOK scope 清理仍独立执行。
+轮次状态和历史助手消息返回 `toolActivities`、`finishReason` 与 `contextCompaction`，有失败 / 停止恢复事实时附 `recovery`；旧消息缺少活动时返回空列表，缺少压缩完成事实时 completed=false。删除会话或清理历史仅断开相应来源证据，保留已保存长期记忆及原来源类型；删除笔记本的 NOTEBOOK scope 清理仍独立执行。
 
 v0.8.1 历史与定位契约：
 
@@ -499,10 +533,13 @@ runtime 响应为 `{sessions:[{sessionId,requestId,status,phase?,paused?,queueCo
 - `GET /ai/sessions/{id}/context-usage`（只读）返回 `{sessionId,current,latest,cumulative,model,contextWindow,outputReserve}`。有 current 时，model / contextWindow 使用该实际主请求冻结的模型与窗口，后续改选不重算旧请求；没有快照时可返回目标会话当前选择的模型窗口，current 仍为 null。outputReserve 仅在有效配置与快照模型匹配时提供；读取失败不清空累计实测。
 - `current:{tokens,categories,estimated,complete,estimatorVersion,model,contextWindow,contextGeneration,historyRevision,requestId,active,summaryRevision}` 是最后一次主模型实际请求及其响应的数值快照。tokens 为 Long，等于最终请求输入组成估算加该次输出；输出优先用供应商回报，否则估算该次文字、思考与调用。estimated 当前为 true，complete=false 表示响应捕获 / 回报不完整的已知下界。summaryRevision 当前为 null。
 - `current.categories:[{kind,tokens}]` 只含正数分类，kind 沿用 SYSTEM / TOOL_DEFINITIONS / USER / INJECTED_CONTEXT / ASSISTANT / TOOL_CALLS / TOOL_RESULTS / IMAGE / OTHER，tokens 为 Long。分类与快照总量同源，合计等于 current.tokens；该次输出加入 ASSISTANT 分类。分类不来自全库正文、浏览器选择的旧请求或累计计费，不保存提示词 / 工具原始数据。
-- 每次主请求（含工具往返、断流续接、新轮次和原地重试）替换输入快照并重新计该次输出。历史、资料、工具结果与协议思考状态仅在实际外发时计入；前次响应若已进入续接输入不重复追加。NATIVE_WEB 辅助请求只记账，不替换主快照。运行时读活跃数值，终态保存同一快照供重启读取；较小请求可降低占用。清理 / 编辑造成历史版本不匹配或上下文换代时旧快照失效；无实际快照返回 null。旧版本仅回退到同轮最后一份 CHAT 请求摘要及其输出，输出缺失为下界。
+- 每次主请求（含工具往返、断流续接、新轮次和原地重试）替换输入快照并重新计该次输出。历史、资料、工具结果与协议思考状态仅在实际外发时计入；前次响应若已进入续接输入不重复追加。NATIVE_WEB / CONTEXT_COMPACT 辅助请求只记账，不替换主快照；压缩后的下一次主请求实际发送时才更新占用。运行时读活跃数值，终态保存同一快照供重启读取；较小请求可降低占用。清理 / 编辑造成历史版本不匹配或上下文换代时旧快照失效；无实际快照返回 null。旧版本仅回退到同轮最后一份 CHAT 请求摘要及其输出，输出缺失为下界。
+- v0.8.3 起，后续轮次没有实际 CHAT 请求和快照时，current 可继续返回上一份有效主请求快照，requestId 仍指向该实际请求。版本差仅由之后未修改的 begin / end 追加解释时有效：RUNNING 且 source_revision=1 为一次，终态且 source_revision=2 为两次；清理、编辑、换代和原地替换不放宽。较新实际 CHAT 请求或已有损坏快照是阻断点，无法读取便返回 null，不越过它借用更早请求。
+- HTTP 客户端接受请求后才创建发送用量和主窗口；请求构建失败、最终复核失败及发送前取消不覆盖旧窗口。每次发送（含等待并发槽和缓存兼容重发）前复核来源 / 停止。快照版本取实际发送计划；终态只增加自身的一次追加，不把生成期间发生的历史修改并入旧快照。已存在但无效的新格式 modelContext 不走 legacy 用量回退。
 - `latest:{requestId,inputTokens,contextWindow,model,cacheReadTokens,outputTokens}` 保留当前代里最近一次回报输入的请求实测或 null，用于请求对账。圆环和顶部使用 `current.tokens / 该快照 contextWindow`，而非多次请求的累计；只有最后请求的输入而缺少该次输出也不是完整占用。图形封顶 100%，总量及实际百分比允许超过窗口。
-- v0.8.2 的 `cumulative:{requests,inputTokens,outputTokens,cacheReadTokens,cacheMissTokens,totalTokens,inputComplete,outputComplete,cacheReadComplete,cacheMissComplete,totalComplete}` 来自持久化账本，包含该会话所有对应 CHAT 的已结算 / UNKNOWN 请求及旧重试回执，排除标题、维护、其它会话和未发送预留。输入归一化后包括缓存读写，total 为输入加输出；OpenAI 包含桶不再相加，Anthropic 独立桶加回。原始计费账本保持。
+- `cumulative:{requests,inputTokens,outputTokens,cacheReadTokens,cacheMissTokens,totalTokens,inputComplete,outputComplete,cacheReadComplete,cacheMissComplete,totalComplete}` 来自持久化账本，包含该会话所有对应 CHAT / CONTEXT_COMPACT 的已结算 / UNKNOWN 请求及旧重试回执，排除标题、长期记忆维护、其它会话和未发送预留。输入归一化后包括缓存读写，total 为输入加输出；OpenAI 包含桶不再相加，Anthropic 独立桶加回。原始计费账本保持。
 - 缺失数字为 null，部分回报仍返回已知 subtotal 并令对应 Complete=false，前端显示 `≥`；没有请求也不造全零。只有累计输入与命中都完整且输入大于 0 才计算命中率。旧缓存口径无法从独立日账本核实时保持未知；上下文换代 / 正文清理不改变已发生的累计，500 条驻留限制不截断统计。聚合使用 Long。
+- 缓存命中字段缺失的推断：同一 `target_fingerprint` 只要存在任何回报过缓存命中数的记录，即视为该目标在零命中时省略字段，其已结算且回报了输入的请求按 0 命中、全部输入计为未命中，并视为完整；从未回报过的目标保持 null。推断只在读取时进行，会话累计、单轮累计与逐请求分页一致，不改写已保存记录和计费账本；缓存写入字段缺失仍按不完整处理。OpenAI 风格用量在命中字段缺失而 `prompt_cache_miss_tokens` 存在时，以输入减未命中得到命中数。
 - 历史助手消息的 `usage` 使用同一份本轮累计和完整性字段，包含旧原地重试尝试；用户消息的 `page:{title,link?}` 保留提交时的业务页面。没有对应请求 / 页面记录时不返回，不补估算。
 
 - 会话置顶（v0.8）：`PUT /ai/sessions/{id}` 接受布尔 `pinned`，会话视图返回 `pinnedAt`（ISO 时刻或 null）。重复置顶保留最初的时刻，置顶不改变 `updatedAt`；列表接口的顺序不变，置顶分组与排序由前端按 `pinnedAt` 升序处理。

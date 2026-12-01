@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -40,6 +41,39 @@ class AiUpstreamClientTest {
     /** 测试用的宽限 deadline：只负责到期关闭，正常用例里它永远不到期。 */
     private static AiUpstreamClient.Deadline idleDeadline() {
         return new AiUpstreamClient.Deadline(3600);
+    }
+
+    @Test void cancellationAtTheDispatchGuardNeverSendsOrNotifiesTheObserver() throws Exception {
+        var requests = new java.util.concurrent.atomic.AtomicInteger();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> { requests.incrementAndGet(); exchange.close(); });
+        server.start();
+        try {
+            var handle = new ActiveTurnRegistry().acquire("cancel-at-guard", 1L).orElseThrow();
+            var target = new AiUpstreamClient.Upstream("http://127.0.0.1:" + server.getAddress().getPort(), "", "stub", "chat_completions", 128, false);
+            var prepared = client.prepare(target, List.of(Map.of("role", "user", "content", "test")), List.of(), false, 8000, "CHAT");
+            var observed = new java.util.concurrent.atomic.AtomicBoolean();
+            var result = client.callPrepared(target, prepared, null, 30, handle,
+                    request -> handle.requestCancel(), request -> observed.set(true));
+            assertEquals("aborted", result.finishReason());
+            assertFalse(observed.get());
+            assertFalse(handle.requestDiagnostics().mainRequestAttempted());
+            assertEquals(0, requests.get());
+            org.junit.jupiter.api.Assertions.assertNull(org.springframework.test.util.ReflectionTestUtils.getField(handle, "abortHook"));
+        } finally { server.stop(0); }
+    }
+
+    @Test void aLocalGuardFailureReleasesTheDeadlineAndDoesNotNotifyTheSendObserver() {
+        var handle = new ActiveTurnRegistry().acquire("failed-guard", 1L).orElseThrow();
+        var target = new AiUpstreamClient.Upstream("http://127.0.0.1:1", "", "stub", "chat_completions", 128, false);
+        var prepared = client.prepare(target, List.of(Map.of("role", "user", "content", "test")), List.of(), false, 8000, "CHAT");
+        var observed = new java.util.concurrent.atomic.AtomicBoolean();
+        var cause = new IllegalStateException("fixture context changed");
+        assertEquals(cause, assertThrows(IllegalStateException.class, () -> client.callPrepared(target, prepared, null, 30, handle,
+                request -> { throw cause; }, request -> observed.set(true))));
+        assertFalse(observed.get());
+        assertFalse(handle.requestDiagnostics().mainRequestAttempted());
+        org.junit.jupiter.api.Assertions.assertNull(org.springframework.test.util.ReflectionTestUtils.getField(handle, "abortHook"));
     }
 
     @Test void cancellationInterruptsTheWaitForResponseHeaders() throws Exception {
@@ -273,6 +307,22 @@ class AiUpstreamClientTest {
                 usage.outputTokens(), usage.cacheReadTokens(), usage.cacheWriteTokens(),
                 usage.cacheReadIncludedInInput());
         assertEquals(2100, actual.chargedTokens());
+    }
+
+    @Test
+    void 只回报未命中数时由输入反推命中数() throws Exception {
+        AiUpstreamClient.Usage missOnly = AiUpstreamClient.usageOfChatCompletion(mapper.readTree(
+                "{\"usage\":{\"prompt_tokens\":2000,\"completion_tokens\":100,\"prompt_cache_miss_tokens\":2000}}"));
+        assertEquals(0, missOnly.cacheReadTokens());
+        AiUpstreamClient.Usage partial = AiUpstreamClient.usageOfChatCompletion(mapper.readTree(
+                "{\"usage\":{\"prompt_tokens\":2000,\"completion_tokens\":100,\"prompt_cache_miss_tokens\":500}}"));
+        assertEquals(1500, partial.cacheReadTokens());
+        AiUpstreamClient.Usage explicit = AiUpstreamClient.usageOfChatCompletion(mapper.readTree(
+                "{\"usage\":{\"prompt_tokens\":2000,\"prompt_cache_hit_tokens\":300,\"prompt_cache_miss_tokens\":500}}"));
+        assertEquals(300, explicit.cacheReadTokens(), "已回报的命中数优先");
+        AiUpstreamClient.Usage absent = AiUpstreamClient.usageOfChatCompletion(mapper.readTree(
+                "{\"usage\":{\"prompt_tokens\":2000,\"completion_tokens\":100}}"));
+        assertNull(absent.cacheReadTokens(), "两个字段都没有时仍是未回报");
     }
 
     @Test

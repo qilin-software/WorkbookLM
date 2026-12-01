@@ -3,8 +3,10 @@ import { readToolActivities } from './toolActivity';
 import type { ToolActivity, ToolPhase } from './toolActivity';
 import { readRecovery } from './aiRecovery';
 import type { AiRecovery } from './aiRecovery';
+import { readProcessSegments } from './processSegment';
+import type { ProcessSegment } from './processSegment';
 
-/** SSE 流式聊天客户端：解析后端 /api/ai/chat/stream 的 text|reasoning|done|error 事件。 */
+/** SSE 流式聊天客户端：解析后端 /api/ai/chat/stream 的 text|reasoning|process|done|error 事件。 */
 
 /** §4.2 的"统一结果"里与本轮上下文有关的几块，done 与 metadata 共用同一份字段集。 */
 export interface MemoryReference {
@@ -45,11 +47,32 @@ export interface UsageSnapshot {
   cacheWriteTokens?: number | null;
 }
 
+export interface ContextCompaction {
+  running: boolean;
+  /** Proven checkpoint publication; ending a running indicator alone does not imply success. */
+  completed?: boolean;
+}
+
+export interface ChatFailure {
+  code: string;
+  message: string;
+  /** Transport attempts do not confirm receipt by a provider; old errors may have no diagnostics. */
+  diagnostics?: {
+    stage: 'PREPARING' | 'COMPACTING' | 'SENDING' | 'TOOLS' | 'FINALIZING';
+    mainRequestAttempted: boolean;
+    compactionRequestAttempted: boolean;
+  };
+}
+
 export interface ChatResultView {
+  failure?: ChatFailure | null;
+  contextCompaction?: ContextCompaction;
   recovery?: AiRecovery | null;
   supplements?: import('./chatQueue').ChatSupplement[];
   finishReason?: string;
   toolActivities?: ToolActivity[];
+  /** 已结束步骤的思考与过渡正文；全量快照，按发生顺序。 */
+  processSegments?: ProcessSegment[];
   protocolVersion?: number;
   requestId?: string;
   sessionId?: number;
@@ -79,6 +102,8 @@ export interface StreamMetadata extends ChatResultView {
 }
 
 export interface StreamErrorInfo {
+  failure?: ChatFailure | null;
+  contextCompaction?: ContextCompaction;
   recovery?: AiRecovery | null;
   toolActivities?: ToolActivity[];
   message: string;
@@ -93,6 +118,8 @@ export interface StreamErrorInfo {
 
 export interface StreamCallbacks {
   onToolActivity?: (event: { requestId: string; toolActivities: ToolActivity[]; phase: ToolPhase }) => void;
+  /** 一次响应转去调用工具：步骤移入过程，回答 / 思考区回到 reply / reasoning。 */
+  onProcess?: (event: { requestId: string; segments: ProcessSegment[]; reply: string; reasoning: string }) => void;
   onText: (delta: string) => void;
   onReasoning: (delta: string) => void;
   /** 发送前的元数据（requestId + 计划态）：拿到后前端才能在"停止"时调用取消接口。 */
@@ -123,8 +150,28 @@ function resultView(payload: Record<string, unknown> | null): ChatResultView {
       if (payload[key] !== undefined) view[key] = payload[key];
     }
     if (Array.isArray(payload.toolActivities)) view.toolActivities = readToolActivities(payload.toolActivities);
+    if (Array.isArray(payload.processSegments)) view.processSegments = readProcessSegments(payload.processSegments);
+    const failure = asRecord(payload.failure);
+    if (payload.failure === null) view.failure = null;
+    else if (typeof failure?.code === 'string' && typeof failure.message === 'string') {
+      view.failure = { code: failure.code, message: failure.message };
+      const diagnostics = asRecord(failure.diagnostics);
+      if (typeof diagnostics?.stage === 'string' && ['PREPARING', 'COMPACTING', 'SENDING', 'TOOLS', 'FINALIZING'].includes(diagnostics.stage)
+        && typeof diagnostics.mainRequestAttempted === 'boolean' && typeof diagnostics.compactionRequestAttempted === 'boolean') {
+        (view.failure as ChatFailure).diagnostics = {
+          stage: diagnostics.stage as NonNullable<ChatFailure['diagnostics']>['stage'],
+          mainRequestAttempted: diagnostics.mainRequestAttempted,
+          compactionRequestAttempted: diagnostics.compactionRequestAttempted
+        };
+      }
+    }
     const recovery = readRecovery(payload.recovery);
     if (recovery !== undefined) view.recovery = recovery;
+    const compaction = asRecord(payload.contextCompaction);
+    if (typeof compaction?.running === 'boolean') view.contextCompaction = {
+      running: compaction.running,
+      ...(typeof compaction.completed === 'boolean' ? { completed: compaction.completed } : {})
+    };
   }
   return view as ChatResultView;
 }
@@ -192,7 +239,7 @@ export async function streamChat(path: string, body: unknown, callbacks: StreamC
       }
       const payload = asRecord(parsed);
       const text = textField(payload, 'text');
-      if (eventName === 'text' || eventName === 'reasoning' || eventName === 'tool_activity') produced = true;
+      if (eventName === 'text' || eventName === 'reasoning' || eventName === 'tool_activity' || eventName === 'process') produced = true;
       else if (eventName === 'done' || eventName === 'error') settled = true;
       if (eventName === 'text') callbacks.onText(text);
       else if (eventName === 'reasoning') callbacks.onReasoning(text);
@@ -210,6 +257,13 @@ export async function streamChat(path: string, body: unknown, callbacks: StreamC
           callbacks.onToolActivity?.({ requestId, toolActivities: readToolActivities(payload?.toolActivities),
             phase: payload?.phase === 'answer' ? 'answer' : 'tools' });
         }
+      } else if (eventName === 'process') {
+        const requestId = textField(payload, 'requestId');
+        if (requestId) {
+          lastRequestId = requestId;
+          callbacks.onProcess?.({ requestId, segments: readProcessSegments(payload?.processSegments),
+            reply: textField(payload, 'reply'), reasoning: textField(payload, 'reasoning') });
+        }
       } else if (eventName === 'done') {
         callbacks.onDone({ ...resultView(payload), reply: textField(payload, 'reply'),
           reasoning: textField(payload, 'reasoning') });
@@ -217,6 +271,7 @@ export async function streamChat(path: string, body: unknown, callbacks: StreamC
         const view = resultView(payload);
         const code = textField(payload, 'code');
         callbacks.onError({
+          ...(view.failure !== undefined ? { failure: view.failure } : {}),
           message: textField(payload, 'message') || '流式请求失败',
           requestId: view.requestId,
           sessionId: view.sessionId,
@@ -225,7 +280,8 @@ export async function streamChat(path: string, body: unknown, callbacks: StreamC
           persistenceStatus: view.persistenceStatus,
           stateDurable: view.stateDurable,
           toolActivities: view.toolActivities,
-          recovery: view.recovery
+          recovery: view.recovery,
+          contextCompaction: view.contextCompaction
         });
       }
     };

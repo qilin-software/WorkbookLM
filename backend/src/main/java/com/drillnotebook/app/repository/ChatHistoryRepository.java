@@ -26,7 +26,15 @@ public class ChatHistoryRepository {
                               String contentDeletedAt, String startedAt, String finishedAt,
                               Long userMessageId, String userContent, String userContentCipher, String userContentMeta,
                               Long assistantMessageId, String assistantContent, String assistantContentCipher,
-                              String assistantContentMeta) {
+                              String assistantContentMeta, long sourceRevision) {
+        public TurnHistory(long turnId, String requestId, String status, long contextGeneration,
+                           String contentDeletedAt, String startedAt, String finishedAt,
+                           Long userMessageId, String userContent, String userContentCipher, String userContentMeta,
+                           Long assistantMessageId, String assistantContent, String assistantContentCipher, String assistantContentMeta) {
+            this(turnId, requestId, status, contextGeneration, contentDeletedAt, startedAt, finishedAt,
+                    userMessageId, userContent, userContentCipher, userContentMeta, assistantMessageId, assistantContent,
+                    assistantContentCipher, assistantContentMeta, 1);
+        }
     }
 
     /** 附件身份（不含密文）：投影据此判断"哪几轮有可重放的图片"。 */
@@ -45,7 +53,7 @@ public class ChatHistoryRepository {
                              boolean legacy, String resultMetaCipher, String resultMetaCrypto) {
     }
 
-    private static final String TURN_SELECT = "SELECT t.id, t.request_id, t.status, t.context_generation,"
+    private static final String TURN_SELECT = "SELECT t.id, t.request_id, t.status, t.context_generation, t.source_revision,"
             + " t.content_deleted_at, t.started_at, t.finished_at,"
             + " u.id AS u_id, u.content AS u_content, u.content_cipher AS u_cipher, u.content_meta AS u_meta,"
             + " a.id AS a_id, a.content AS a_content, a.content_cipher AS a_cipher, a.content_meta AS a_meta";
@@ -91,10 +99,49 @@ public class ChatHistoryRepository {
                             result.getString("u_content"), result.getString("u_cipher"),
                             result.getString("u_meta"), nullableLong(result, "a_id"),
                             result.getString("a_content"), result.getString("a_cipher"),
-                            result.getString("a_meta")));
+                            result.getString("a_meta"), result.getLong("source_revision")));
                 }
             }
             return rows;
+        }
+    }
+
+    /** Metadata-only pass: covered, deleted and ineligible turns never load message blobs. */
+    public record TurnIdentity(long turnId, String requestId, String status, long generation, long revision, String deletedAt) {
+        public boolean matches(TurnHistory row) {
+            return turnId == row.turnId() && requestId.equals(row.requestId()) && status.equals(row.status())
+                    && generation == row.contextGeneration() && revision == row.sourceRevision()
+                    && java.util.Objects.equals(deletedAt, row.contentDeletedAt());
+        }
+    }
+
+    public List<TurnIdentity> turnIdentities(long sessionId, long beforeTurnId, int limit) throws SQLException {
+        try (var connection = dataSource.getConnection(); var statement = connection.prepareStatement(
+                "SELECT id, request_id, status, context_generation, source_revision, content_deleted_at FROM ai_chat_turn"
+                        + " WHERE session_id = ? AND id < ? ORDER BY id DESC LIMIT ?")) {
+            statement.setLong(1, sessionId); statement.setLong(2, beforeTurnId); statement.setInt(3, Math.min(256, limit));
+            var result = new ArrayList<TurnIdentity>();
+            try (var rows = statement.executeQuery()) { while (rows.next()) result.add(new TurnIdentity(rows.getLong(1),
+                    rows.getString(2), rows.getString(3), rows.getLong(4), rows.getLong(5), rows.getString(6))); }
+            return result;
+        }
+    }
+
+    public List<TurnHistory> turnContents(long sessionId, List<Long> ids) throws SQLException {
+        if (ids.isEmpty()) return List.of();
+        if (ids.size() > 16) throw new IllegalArgumentException("历史正文批次超过上限");
+        String placeholders = String.join(",", java.util.Collections.nCopies(ids.size(), "?"));
+        try (var connection = dataSource.getConnection(); var statement = connection.prepareStatement(TURN_COLUMNS
+                + " WHERE t.session_id = ? AND t.id IN (" + placeholders + ") ORDER BY t.id DESC")) {
+            statement.setLong(1, sessionId);
+            for (int i = 0; i < ids.size(); i++) statement.setLong(i + 2, ids.get(i));
+            var result = new ArrayList<TurnHistory>();
+            try (var rows = statement.executeQuery()) { while (rows.next()) result.add(new TurnHistory(rows.getLong("id"),
+                    rows.getString("request_id"), rows.getString("status"), rows.getLong("context_generation"), rows.getString("content_deleted_at"),
+                    rows.getString("started_at"), rows.getString("finished_at"), nullableLong(rows, "u_id"), rows.getString("u_content"),
+                    rows.getString("u_cipher"), rows.getString("u_meta"), nullableLong(rows, "a_id"), rows.getString("a_content"),
+                    rows.getString("a_cipher"), rows.getString("a_meta"), rows.getLong("source_revision"))); }
+            return result;
         }
     }
 
@@ -371,6 +418,58 @@ public class ChatHistoryRepository {
                 }
             }
             return rows;
+        }
+    }
+
+    public static com.drillnotebook.app.model.ContextSource legacySource(LegacyMessage user, LegacyMessage assistant) {
+        String id = user.messageId() + ":" + assistant.messageId();
+        var identity = new StringBuilder();
+        for (LegacyMessage row : List.of(user, assistant)) for (String value : new String[]{String.valueOf(row.messageId()), row.role(),
+                row.content(), row.contentCipher(), row.contentMeta(), row.createdAt()}) {
+            identity.append(value == null ? -1 : value.length()).append(':'); if (value != null) identity.append(value);
+        }
+        return new com.drillnotebook.app.model.ContextSource("LEGACY", id, 0, id, 1,
+                com.drillnotebook.app.service.ChatContextEntryService.fingerprint(identity.toString()));
+    }
+
+    public List<LegacyMessage> legacyIdentities(long sessionId, long beforeMessageId, int limit) throws SQLException {
+        try (var connection = dataSource.getConnection(); var statement = connection.prepareStatement(
+                "SELECT id, role, created_at FROM ai_chat_message WHERE session_id=? AND turn_id IS NULL AND id < ? ORDER BY id DESC LIMIT ?")) {
+            statement.setLong(1, sessionId); statement.setLong(2, beforeMessageId); statement.setInt(3, Math.min(256, limit));
+            var rows = new ArrayList<LegacyMessage>();
+            try (var result = statement.executeQuery()) { while (result.next()) rows.add(new LegacyMessage(result.getLong(1), result.getString(2), null, null, null, result.getString(3))); }
+            return rows;
+        }
+    }
+
+    public List<LegacyMessage> legacyContents(long sessionId, long userId, long assistantId) throws SQLException {
+        try (var connection = dataSource.getConnection(); var statement = connection.prepareStatement(
+                "SELECT id, role, content, content_cipher, content_meta, created_at FROM ai_chat_message WHERE session_id=? AND turn_id IS NULL AND id IN (?,?) ORDER BY id")) {
+            statement.setLong(1, sessionId); statement.setLong(2, userId); statement.setLong(3, assistantId);
+            var rows = new ArrayList<LegacyMessage>();
+            try (var result = statement.executeQuery()) { while (result.next()) rows.add(new LegacyMessage(result.getLong(1), result.getString(2), result.getString(3), result.getString(4), result.getString(5), result.getString(6))); }
+            return rows;
+        }
+    }
+
+    static boolean legacySourceMatchesIn(Connection connection, long sessionId, com.drillnotebook.app.model.ContextSource source) throws SQLException {
+        var ids = source.id().split(":");
+        if (ids.length != 2) return false;
+        long userId, assistantId;
+        try { userId = Long.parseLong(ids[0]); assistantId = Long.parseLong(ids[1]); } catch (NumberFormatException error) { return false; }
+        try (var statement = connection.prepareStatement("SELECT id, role, content, content_cipher, content_meta, created_at FROM ai_chat_message WHERE session_id = ? AND turn_id IS NULL AND id IN (?, ?) ORDER BY id")) {
+            statement.setLong(1, sessionId); statement.setLong(2, userId); statement.setLong(3, assistantId);
+            var rows = new java.util.ArrayList<LegacyMessage>();
+            try (var result = statement.executeQuery()) { while (result.next()) rows.add(new LegacyMessage(result.getLong(1), result.getString(2), result.getString(3), result.getString(4), result.getString(5), result.getString(6))); }
+            return rows.size() == 2 && rows.get(0).messageId() == userId && rows.get(1).messageId() == assistantId
+                    && "user".equals(rows.get(0).role()) && "assistant".equals(rows.get(1).role()) && legacySource(rows.get(0), rows.get(1)).equals(source);
+        }
+    }
+
+    public long messageCutoffOfTurn(long sessionId, long turnId) throws SQLException {
+        try (var connection = dataSource.getConnection(); var statement = connection.prepareStatement("SELECT user_message_id FROM ai_chat_turn WHERE id = ? AND session_id = ?")) {
+            statement.setLong(1, turnId); statement.setLong(2, sessionId);
+            try (var result = statement.executeQuery()) { return result.next() && result.getLong(1) > 0 ? result.getLong(1) : maxMessageId(sessionId) + 1; }
         }
     }
 

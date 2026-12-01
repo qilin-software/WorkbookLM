@@ -119,8 +119,7 @@ class MemoryToolChatPathTest {
         assertTrue(bodies.get(1).contains("\"role\":\"tool\""), "续写请求必须带工具结果消息");
         assertTrue(bodies.get(1).contains(FACT), "续写请求必须带上工具返回的事实");
         assertTokenBudgets(bodies);
-        assertFalse(dbContains("\"tool_call_id\""), "工具消息不能落进持久化转录");
-        assertFalse(dbContains(MemorySearchTool.NAME), "工具名不能落进持久化转录");
+        assertNoPlaintextToolPayload(FACT);
     }
 
     @ParameterizedTest
@@ -193,6 +192,64 @@ class MemoryToolChatPathTest {
     @SuppressWarnings("unchecked")
     private List<ToolActivity> activityRows(Map<String, Object> event) {
         return (List<ToolActivity>) event.get("toolActivities");
+    }
+
+    @Test
+    void toolStepStreamsLiveThenMovesIntoPersistedProcessSegments() throws Exception {
+        String thought = "先确认用户的复习目标";
+        String commentary = "我先查一下记忆。";
+        try (ToolFixtureServer commented = new ToolFixtureServer().commentary(thought, commentary)) {
+            ai.saveConfig(TestModelLimits.config("provider", "custom", "endpoint", commented.baseUrl(), "model", "stub-model",
+                    "apiKey", "stub-key", "tools", true, "streaming", true));
+            enableUseConsent();
+            List<String> order = Collections.synchronizedList(new ArrayList<>());
+            List<Map<String, Object>> events = Collections.synchronizedList(new ArrayList<>());
+            Map<String, Object> request = body("复习计划怎么安排");
+            AiService.ChatResult result = ai.chatStream(request, (type, text) -> {
+                order.add(type + ":" + text);
+                return true;
+            }, event -> {
+                if (event.containsKey("processSegments")) order.add("process");
+                else if (event.containsKey("toolActivities")) order.add("activity");
+                events.add(event);
+            });
+
+            assertEquals("COMPLETED", result.status());
+            assertEquals(FINAL, result.text(), "过渡正文不并入最终回答");
+            int process = order.indexOf("process");
+            assertTrue(process > 0, "工具步骤结束时必须发出过程事件");
+            assertTrue(order.indexOf("reasoning:" + thought) >= 0 && order.indexOf("reasoning:" + thought) < process,
+                    "思考在响应期间实时下发，不等工具结束");
+            assertTrue(order.indexOf("text:" + commentary) >= 0 && order.indexOf("text:" + commentary) < process);
+            assertTrue(process < order.indexOf("activity"), "步骤先移入过程，再出现对应工具行");
+            assertTrue(order.indexOf("text:根据记忆，") > process, "最终回答在过程之后继续流式下发");
+
+            var expected = List.of(new com.drillnotebook.app.model.ProcessSegment(0, thought, commentary, false));
+            var processEvent = events.stream().filter(event -> event.containsKey("processSegments")).findFirst().orElseThrow();
+            assertEquals(expected, processEvent.get("processSegments"));
+            assertEquals("", processEvent.get("reply"), "回答区回到已确认前缀");
+            assertEquals("", processEvent.get("reasoning"));
+            String requestId = String.valueOf(request.get("requestId"));
+            assertEquals(expected, result.resultView().get("processSegments"));
+            assertEquals(expected, wiring.turnService().processSegments(requestId, PASSWORD));
+            assertEquals(expected, wiring.turnService().status(requestId, PASSWORD).get("processSegments"));
+            assertEquals(FINAL, wiring.turnService().status(requestId, PASSWORD).get("reply"));
+            assertTrue(commented.bodies().get(1).contains(commentary), "发给模型的助手工具消息不变");
+            assertFalse(dbContains(commentary), "过程文本只能加密保存");
+        }
+    }
+
+    @Test
+    void answerWithoutToolCallLeavesNoProcessSegments() throws Exception {
+        ai.saveConfig(TestModelLimits.config("provider", "custom", "endpoint", server.baseUrl(), "model", "stub-model",
+                "apiKey", "stub-key", "tools", true, "streaming", true));
+        List<Map<String, Object>> events = new ArrayList<>();
+        Map<String, Object> request = body("复习计划怎么安排");
+        AiService.ChatResult result = ai.chatStream(request, (type, text) -> true, events::add);
+
+        assertEquals("COMPLETED", result.status());
+        assertTrue(events.stream().noneMatch(event -> event.containsKey("processSegments")), "工具响应没有思考和正文时不产生步骤");
+        assertEquals(List.of(), wiring.turnService().processSegments(String.valueOf(request.get("requestId")), PASSWORD));
     }
 
     @ParameterizedTest
@@ -385,8 +442,7 @@ class MemoryToolChatPathTest {
             assertTrue(listServer.bodies().get(3).contains(FACT));
             assertFalse(deltas.toString().contains(MemoryListTool.NAME), "工具调用不能作为正文发给前端");
             assertFalse(deltas.toString().contains("\"items\""), "工具结果不能作为正文发给前端");
-            assertFalse(dbContains(MemoryListTool.NAME), "工具名不能落进持久化转录");
-            assertFalse(dbContains("\"tool_call_id\""), "工具消息不能落进持久化转录");
+            assertNoPlaintextToolPayload(FACT);
         } finally {
             listServer.close();
         }
@@ -429,7 +485,8 @@ class MemoryToolChatPathTest {
                     "tools", true, "streaming", true, "contextWindow", 128000, "maxOutputTokens", 32000));
             state = configs.connections().read();
             var models = state.provider(providerId).models();
-            connections.selectChatModel(Map.of("revision", state.revision(), "modelConfigId", models.get(models.size() - 1).id()));
+            connections.selectChatModel(Map.of("revision", state.revision(), "sessionId", sessionId,
+                    "modelConfigId", models.get(models.size() - 1).id()));
             assertEquals(executionSettings, new AiRuntimeSettingsRepository(jdbc).read().values(), "切供应商或模型不得影响全局预算");
 
             assertTrue(stack.policy().current().enabled());
@@ -479,8 +536,7 @@ class MemoryToolChatPathTest {
             assertEquals("user-message", evidence.get(0).get("source_block_id"));
             assertNotNull(evidence.get(0).get("turn_id"));
             assertNotNull(evidence.get(0).get("message_id"));
-            assertFalse(dbContains(MemoryCreateTool.NAME), "工具名不能落进持久化转录");
-            assertFalse(dbContains("tool_call_id"), "工具消息不能落进持久化转录");
+            assertNoPlaintextToolPayload("我每周三晚上复习");
         } finally {
             createServer.close();
         }
@@ -508,8 +564,7 @@ class MemoryToolChatPathTest {
             assertEquals("SUPERSEDED", oldRow.get("status"));
             assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM ai_memory_item WHERE status = 'ACTIVE'"
                     + " AND value_hmac IS NOT NULL AND kind = 'GOAL'", Integer.class));
-            assertFalse(dbContains(MemoryUpdateTool.NAME), "工具名不能落进持久化转录");
-            assertFalse(dbContains("\"tool_call_id\""), "工具消息不能落进持久化转录");
+            assertNoPlaintextToolPayload("考试改到周五");
         } finally {
             updateServer.close();
         }
@@ -588,7 +643,19 @@ class MemoryToolChatPathTest {
         return "memory-tool-chat-" + action + '-' + (++sequence);
     }
 
-    /** 扫库文件与 WAL：工具消息一旦被当成普通消息落盘，这里立刻暴露。 */
+    /** 公开标题可复用用户原话；工具名只作数值明细，参数及受保护负载须保持加密。 */
+    private void assertNoPlaintextToolPayload(String privateText) throws Exception {
+        assertFalse(dbContains("\"arguments\""), "原始工具参数不能明文落库");
+        assertFalse(dbContains("\"tool_call_id\""), "原始工具配对消息不能明文落库");
+        String protectedRows = jdbc.queryForList("SELECT content, content_cipher, content_meta FROM ai_chat_message").toString()
+                + jdbc.queryForList("SELECT request_meta_cipher, result_meta_cipher FROM ai_chat_turn")
+                + jdbc.queryForList("SELECT payload_cipher, payload_crypto FROM ai_context_entry")
+                + jdbc.queryForList("SELECT payload_cipher, payload_crypto FROM ai_context_checkpoint")
+                + jdbc.queryForList("SELECT context_breakdown FROM ai_usage_attempt");
+        assertFalse(protectedRows.contains(privateText), "工具相关正文不能出现在未加密负载或数值明细中");
+    }
+
+    /** 扫库文件与 WAL，核对没有明文工具正文。 */
     private boolean dbContains(String text) throws Exception {
         StringBuilder raw = new StringBuilder();
         for (String suffix : List.of("", "-wal", "-shm")) {
@@ -620,6 +687,7 @@ class MemoryToolChatPathTest {
         private final List<String> bodies = Collections.synchronizedList(new ArrayList<>());
         private final String toolCall;
         private final String toolSse;
+        private String commentarySse = "";
         private int repeatBatchSize;
         private int outputTokens = 5;
 
@@ -656,6 +724,13 @@ class MemoryToolChatPathTest {
             return List.copyOf(bodies);
         }
 
+        /** 工具调用之前先流出思考与过渡正文，复现真实模型「先说一句再查」的响应。 */
+        ToolFixtureServer commentary(String reasoning, String text) {
+            commentarySse = "data: {\"choices\":[{\"delta\":{\"reasoning_content\":" + jsonString(reasoning) + "}}]}\n\n"
+                    + "data: {\"choices\":[{\"delta\":{\"content\":" + jsonString(text) + "}}]}\n\n";
+            return this;
+        }
+
         /** 有工具定义就继续查；撤下工具后才输出回答，复现真实模型耗尽轮次的路径。 */
         ToolFixtureServer repeatTools(int batchSize) {
             repeatBatchSize = batchSize;
@@ -689,7 +764,7 @@ class MemoryToolChatPathTest {
             if (repeatBatchSize > 0) continuation = !new ObjectMapper().readTree(body).has("tools");
             boolean stream = body.contains("\"stream\":true");
             if (stream) {
-                byte[] payload = (continuation ? FINAL_SSE : repeatBatchSize > 0 ? repeatedToolReply(true) : toolSse).getBytes(StandardCharsets.UTF_8);
+                byte[] payload = (continuation ? FINAL_SSE : repeatBatchSize > 0 ? repeatedToolReply(true) : commentarySse + toolSse).getBytes(StandardCharsets.UTF_8);
                 exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
                 exchange.sendResponseHeaders(200, payload.length);
                 try (OutputStream out = exchange.getResponseBody()) {
