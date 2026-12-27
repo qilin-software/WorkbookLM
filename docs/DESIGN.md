@@ -160,7 +160,9 @@ Spacing is based on 4px. The touched workspace uses:
 
 - **Structure**: title/plan row, editor toolbar docked to the top of the canvas
   scroller, and the document canvas. The toolbar is grouped — history, block
-  types and lists, inline formatting, insertion commands — with find, outline,
+  types and lists, alignment (`left` / `center` / `right` via `Ctrl+Shift+L` /
+  `E` / `R` for paragraphs, headings, and preview-mode images), inline
+  formatting, insertion commands — with find, outline,
   focus mode, and new-page actions in an aside row. Formatting shortcuts are
   handled inside the editor and are not user-configurable; find and replace are
   configurable editor-scope actions.
@@ -175,7 +177,9 @@ Spacing is based on 4px. The touched workspace uses:
   sticky toolbar would cover it, hides while the mouse is still dragging, and
   never appears inside a code block or a table cell selection. It exposes the
   block type, bold, italic, underline, strike, inline code, link, text and
-  background color, superscript, subscript, conversion to inline LaTeX, clear
+  background color, text alignment (when the selection includes alignable
+  paragraphs, headings, or preview-mode images), superscript, subscript,
+  conversion to inline LaTeX, clear
   formatting, and destructive deletion; deletion stays undoable through the
   editor history. A node selection exposes duplicate and delete instead; a
   display-formula selection also exposes edit, including while its preview or
@@ -244,7 +248,10 @@ Spacing is based on 4px. The touched workspace uses:
   reset the document — an echo can lag one transaction behind and, applied with
   `setContent` in the middle of a node-view render, would swallow the block
   being inserted. Only a foreign object (a server snapshot) replaces the
-  document; switching pages remounts the editor by key.
+  document, compared via structural ProseMirror node equality
+  (`schema.nodeFromJSON(content).eq(state.doc)`) so legacy JSON missing new
+  default attributes (such as `textAlign` or image `align`) never triggers
+  spurious resets; switching pages remounts the editor by key.
 - **Move selection cleanup**: an in-editor move collapses the resulting node or
   range selection to the nearest text cursor. When a complete heading text
   selection is moved, the empty source heading shell is normalized to a
@@ -284,7 +291,9 @@ Spacing is based on 4px. The touched workspace uses:
   editing.
 - **Images**: a pasted or dropped image uploads as an attachment and renders as
   a figure at natural size capped to the content width, with a hover bar for the
-  small/medium/large/original width presets, download, and collapse back to a
+  small/medium/large/original width presets, left/center/right alignment
+  (`align` attribute, `.file-image-figure.align-center` / `.align-right`),
+  download, and collapse back to a
   card. Image blocks stored earlier keep their card form.
   File drops capture the pointer's document position before upload and map it
   through subsequent edits; moving the caret does not change the insertion
@@ -418,9 +427,13 @@ Strategy: **tonal shift with whisper dividers**.
   states cannot produce horizontal primary-content overflow.
 - Coarse-pointer targets are 44px minimum. Desktop compact targets are 32px
   minimum and keep accessible names/tooltips.
-- The full Electron app is verified at 1100, 1180, 1280, 1440, and 1896px.
-  The 375/759/760/761/768/1280 matrix is an isolated route-container harness,
-  not a claim that Electron supports a 375px window.
+- Historical full Electron visual verification covered 1100, 1180, 1280, 1440,
+  and 1896px. Since PR #82 (2026-12-27), the Electron main window minimum size
+  is lowered to 600×480 (removing the 1100px `body` min-width and adding
+  `<= 820px` responsive rules) to support half-screen tiling on 1280–1920px
+  displays; full visual QA at half-screen widths remains pending desktop
+  acceptance. The 375/759/760/761/768/1280 matrix is an isolated route-container
+  harness, not a claim that Electron supports a 375px window.
 
 ### Accepted Debt
 

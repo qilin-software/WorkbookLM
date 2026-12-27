@@ -15,6 +15,7 @@
 - 渲染进程 **不直连** 用户 AI 厂商密钥所在的业务逻辑：由后端代发。  
 - 单实例锁在 `setupPortablePaths()` 重定向 `userData` 后、`app.whenReady()` / Java 启动前申请，范围为同一便携数据目录。未获锁的进程直接退出，不注册共享临时目录的退出清理。
 - 主实例收到 `second-instance` 时恢复最小化 / 隐藏窗口并聚焦；后端尚未启动完成时只记录唤起请求，窗口创建后兑现，不重复启动后端。锁随主进程退出释放，不提前释放后再清理资源。
+- 主窗口最小尺寸为 `600×480`（PR #82 从 `1100×720` 下调），配合 `app.css` 移除 `body` 的 `min-width: 1100px` 限制与 `<= 820px` 半屏响应式规则，支持 1280–1920 常见分辨率的半屏分屏。
 
 ## 2. 前端分层
 
@@ -22,9 +23,9 @@
 pages/          路由页面（题库、刷题、背题、知识点、错题、日历、笔记、设置）
 pages/knowledge/  知识点 v0.5 重构子目录：KnowledgeLibraryView（库总览）/ KnowledgeItemCard（卡片）/ KnowledgeFullCardView（单卡全屏）
 components/     复用 UI（AI 侧栏、导出、高级选题、编辑器、计划弹窗、AiSummaryModal、TodayQueuePanel、DayQueueSessionBar…）
-components/editor/  TipTap 编辑器扩展：MathBlock / MermaidBlock / MarkdownBlock / QuestionBlock / **FileBlock（附件预览）/ VideoBlock（视频嵌入三视图）** + `preview/`（ImagePreview / DocxPreview / PdfPreview / DownloadOnlyPreview）
+components/editor/  TipTap 编辑器扩展：MathBlock / MermaidBlock / MarkdownBlock / QuestionBlock / **FileBlock（附件预览与图片对齐）/ VideoBlock（视频嵌入三视图）/ textAlign（段落与标题对齐）** + `preview/`（ImagePreview / DocxPreview / PdfPreview / DownloadOnlyPreview）
 stores/         Zustand（主题、AI 开关、页面上下文、复习会话、笔记本专注/全屏模式等）
-lib/            API 客户端、导入导出、复习/计划算法、dayQueueSession、knowledgeApi、mermaidTheme、planProgress、sessionPrefs、**viewState（界面状态记忆）**、**attachments（上传/列表/删除）、videoEmbed（YouTube/Bilibili URL 解析）**、工具
+lib/            API 客户端、导入导出、复习/计划算法、dayQueueSession、knowledgeApi、mermaidTheme、planProgress、sessionPrefs、**viewState（界面状态记忆）**、**practiceProgress（常规练习进度持久化与恢复）**、**attachments（上传/列表/删除）、videoEmbed（YouTube/Bilibili URL 解析）**、工具
 hooks/          如 useRegisterPageContext（避免 setState 死循环）、useReviewSession、**useViewState（切片读取 / 去重写入 / 切库不清空）**
 styles/app.css  设计令牌（明暗同源）+ Arco 变量桥接 + 壳层 / 页面 / 编辑器 / AI 侧栏样式 + 工作台几何契约（DESIGN.md）
 components/BrandMark.tsx  品牌标识（与 resources/icon/icon.svg、public/favicon.svg 同一几何；`npm run build:icons` 生成 icon.png / icon.ico）
@@ -66,7 +67,7 @@ AI 助手自 v0.8 起是独立系统窗口：主进程维护唯一的助手窗�
 - **读**：`readViewState()` / `readPageSlice(page)` / `readLastRoute()`，先与存储原文比对再解析（模块内缓存，7 个页面共用一次 `JSON.parse`），并把未落盘的待写入补丁叠加上去，因此同一渲染内读到的永远是最新值。  
 - **写**：`persistViewState(page, partial)` 按页浅合并 + JSON 去重 + 300ms 尾部防抖；`recordRoute(pathname)` 只接受侧栏白名单路径，并把 `/quiz`、`/memorize` 折叠为 `/practice`；`pagehide` / `beforeunload` 调 `flushViewState()` 兜底。  
 - **容错**：`normalizeViewState` 永不抛错——损坏 JSON、未知页名、非正整数 id、越界枚举一律丢弃；勾选列表按 `IdSet`/`KeySet` 编码（整库勾选 → `all` 哨兵），上限 500 id / 200 key / 4 个作用域。作用域图另存 `recent`（旧→新，封顶 4 条）：数字型 key 在对象里只会按升序枚举，光靠键序表达不了「最近用过」，所以淘汰时按 `recent` 从旧到新出局、且永不淘汰正在写入的那个库。超预算先截断后放弃写入。  
-- **硬约束**：**绝不**持久化密码（如刷题页的题库主密码）、笔记脏缓冲、`answerStates`、SM-2 会话内去重表与任何「进行中的会话」状态；进行中的日队列会话仍留在 sessionStorage（`drill.dayQueueSession`）。  
+- **硬约束**：`ui.viewState.v1` **绝不**持久化密码（如刷题页的题库主密码）、笔记脏缓冲、`answerStates`、SM-2 会话内去重表与任何「进行中的会话」状态；进行中的日队列会话仍留在 sessionStorage（`drill.dayQueueSession`）。自 2026-12-27（PR #82）起，**常规**刷题 / 背题 / 背知识点的进行中进度改由独立版本化模块 `lib/practiceProgress.ts`（`drill.quiz.progress.v1` / `drill.study.progress.v1` / `drill.knowledge.progress.v1`）持久化并在切页、刷新或重启后自动恢复；来自日历 / 今日队列 / 题库带参深链的会话跳过该快照，避免自动续考污染，完成弹窗关闭或主动点击「重新选择 / 结束背诵」时立即清空。
 - **写入时序**：勾选类面板（题库、刷题、背题、背知识点）在本库记忆**尚未套用前不得写回**，否则切库瞬间的空值会把用户记下的选择静默覆盖；而这个「已套用」标记**必须是 state 而不是渲染期读的 ref**——套用结果与当前值相同时 React 会跳过重渲染，ref 门闩会让写入器再也不运行（背知识点切库记不下来就是这么来的）。日历跨零点跟随「今天」时也要判断当前视图年月是否就是旧的今天所在月——停在记忆里翻到的上月等同「用户在看别处」，只刷数据不跳视图。  
 - **开关**：`sessionPrefs` 的 `ui.rememberViewState`（默认开）；关闭时读写全部 no-op，且设置页会立即 `clearViewState()`。  
 - **落点**：`App.tsx` 的 `/` 与 `*` 重定向到 `readLastRoute() ?? '/notebooks'`；各页遵循「URL/深链 > 记忆 > 默认首项」的优先级，删除实体后由各页既有的剪枝 effect 回落。
@@ -80,7 +81,8 @@ AI 助手自 v0.8 起是独立系统窗口：主进程维护唯一的助手窗�
 - `MathNode.tsx` 管理编辑 / 预览、草稿与退出防重入；`EditorChrome.focusFieldSoon` 仅在主动交接时定位源码末尾。块公式浮窗通过事务元数据请求编辑，不修改文档；提交恢复正文焦点，取消恢复预览或行内公式后的光标，blur 不抢焦点。
 - `fileDropTarget.ts` 捕获上传前落点并跟随文档事务映射，`literalSearchQuery.ts` 保证替换文字的美元符号不被解释。
 - 文件拖放先区分内部拖动与外部上传：`NotebookEditor` 的 `moved` / `view.dragging` 优先于文件载荷，内部移动与 Ctrl 复制都交回 ProseMirror、不重复上传。`NodeViewDragGuard` 在编辑器 DOM 的捕获阶段阻止不可编辑预览本体拖动，避免被 TipTap `stopEvent` 截断；销毁时移除监听，不影响外侧手柄或正文选区拖动。
-- `NotebookEditor` 忽略自己发出的草稿回声；`NotebookPage` 先填充新页列表 / 详情缓存再切选中页，`NoteAutosave` 按 pageId 管理保存，避免旧列表回跳与跨页串写。
+- `NotebookEditor` 忽略自己发出的草稿回声，外部快照比对优先使用 `editor.schema.nodeFromJSON(content).eq(editor.state.doc)`（fallback 到 `JSON.stringify`）以无损兼容缺少新增属性的旧文档 JSON；`NotebookPage` 先填充新页列表 / 详情缓存再切选中页，`NoteAutosave` 按 pageId 管理保存，避免旧列表回跳与跨页串写。
+- 块对齐（PR #82）：`textAlign.ts`（`TextAlignExtension`）为段落与标题提供 `left | center | right` 对齐（HTML `style="text-align: ..."` 与 `data-text-align` 双向序列化，`Ctrl+Shift+L`/`E`/`R`，多块选区一步撤销）；预览态图片块 `FileBlock` 新增 `align` 属性与悬停对齐按钮，并统一接入 `EditorToolbar`「对齐」分组与 `EditorBubbleMenu`。
 
 ## 3. 后端领域（概念）
 
@@ -152,9 +154,11 @@ AI 助手自 v0.8 起是独立系统窗口：主进程维护唯一的助手窗�
 
 `ChatContextEntryService` 保存工具闭合步骤、已确认助手片段和必要协议状态，复用聊天加密、轮次身份与容量事务。成功业务写入的活动先保留，再保存模型证据；后者失败不把业务成功改成失败，也不因此重执行已确认工具。
 
-`ContextWindowBudget` 按模型窗口、实际输出和安全余量分配输入。自动压缩默认开启、阈值 80%（65–95% 可设），目标约 60%。`ContextCoordinator` 分组生成结构化摘要，在内存中合并覆盖，复核来源和写回执后由 `ChatContextCheckpointRepository` 租约 / CAS 发布一次。当前输入、最新活动工具组与已确认续答片段受保护，近期两轮仅在预算可容纳时保留。
+`ContextWindowBudget` 按模型窗口、实际输出和安全余量分配输入。自动压缩默认开启、阈值 80%（65–95% 可设），目标约 60%。`ContextCoordinator` 分组生成不做结构校验的 Markdown 续接摘要正文（continuation-v3，兼容读取旧 v2 结构化摘要并在下次压缩升级为 v3），在内存中合并覆盖，由程序独立提取并保管来源覆盖、完整写回执与规则命中的关键用户原话，复核后由 `ChatContextCheckpointRepository` 租约 / CAS 发布一次。当前输入、最新活动工具组与已确认续答片段受保护，近期两轮仅在预算可容纳时保留。
 
 schema 22 的步骤、检查点和租约位于便携数据库。编辑、清理、原地重试、换代和记忆授权撤回同步使相关派生状态失效；摘要网络调用在事务外，失败保留原历史。摘要请求共用本轮停止、并发、时间和输出预算，以 CONTEXT_COMPACT 记账；其输入不替换主占用圆环。
+
+同版 F03 / F04 取消了工具模式的整段缓冲：每次模型响应的思考与正文增量实时推送，以工具调用结束的响应记为过程步骤 `processSegments` 随 `result_meta` 加密保存并由前端 `ToolActivityGroup` 按发生顺序渲染为回答过程时间线（含锚定原位的压缩标识与实时状态行）；`ChatUsageRepository` 在读取时按同目标历史是否回报过缓存命中字段推断零命中，并补读 `prompt_cache_miss_tokens`，不改写已落库用量记录。
 
 续接服务不依赖长期记忆启用或提取。管理路径从原历史重建，不自动迁移旧 vault 摘要；`MemoryMaintenanceWorker` 取消旧 SUMMARY 作业，只维护记忆提取。涉及记忆的步骤仍受授权与 vault 边界约束，撤回后不能继续通过摘要或旧结果外发。
 
@@ -189,9 +193,9 @@ Rust helper 验证事务和 Win32 进程身份，等待 Electron 与 JVM 都退�
 
 ## 6. 测试
 
-- 前端：Vitest（`frontend` 内 `*.test.ts` / `*.test.tsx`，如 `AiSummaryModal.test.tsx`、`TodayQueuePanel.urgency.test.ts`、`dayQueueSession.test.ts`、`studyPlan.test.ts`、`sessionCurve.test.ts`、`viewState.test.ts`）。
-- 后端：JUnit（`backend/src/test`，含 `KnowledgePointSummaryServiceTest`、`AiServiceSummarizeTest`、`KnowledgePointOriginalRepositoryTest`、`KnowledgePointControllerSummaryTest`、`ReviewRepositorySyncTest`、`ReviewServiceWireTest`、`CompletionSyncServiceTest`、`TodayQueueServiceTest`、`StudyPlanServiceTest` 等）。
-- 脚本：`scripts/smoke-mvp.ps1`、`scripts/portable-audit.ps1`、`scripts/mvp-test.ps1`（v0.5+ 后端核心接口冒烟）、`scripts/seed-test-bank.py`（Python 造题种子）。
+- 前端：Vitest（`frontend` 内 `*.test.ts` / `*.test.tsx`，如 `AiSummaryModal.test.tsx`、`TodayQueuePanel.urgency.test.ts`、`dayQueueSession.test.ts`、`studyPlan.test.ts`、`sessionCurve.test.ts`、`viewState.test.ts`、`practiceProgress.test.ts`、`QuizPage.test.tsx`、`ShortcutRecorder.test.tsx`、`textAlign.test.tsx`、`FileBlock.test.tsx` 等）。
+- 后端：JUnit（`backend/src/test`，含 `KnowledgePointSummaryServiceTest`、`AiServiceSummarizeTest`、`KnowledgePointOriginalRepositoryTest`、`KnowledgePointControllerSummaryTest`、`ReviewRepositorySyncTest`、`ReviewServiceWireTest`、`CompletionSyncServiceTest`、`TodayQueueServiceTest`、`StudyPlanServiceTest`、`ContextManagementTest`、`ContextCompactionChatPathTest` 等）。
+- 脚本与 Electron：`npm run test:electron`（`scripts/test-electron-main.mjs` 含单实例、窗口协作与主窗口最小尺寸校验 + `scripts/test-app-updater.mjs`）、`scripts/smoke-mvp.ps1`、`scripts/portable-audit.ps1`、`scripts/mvp-test.ps1`（v0.5+ 后端核心接口冒烟）、`scripts/seed-test-bank.py`（Python 造题种子）。
 - 更新：`test-app-updater.mjs`、`updater/` 单元、`test-portable-updater.mjs` 原生专项、`test-app-update-desktop.mjs` 完整应用专项；最后一项使用实际 Electron / renderer / JAR / JRE 和独立 `temp/` 包，验证更新与恢复，不修改用户安装目录。运行入口见[测试规范](../test/TESTING_GUIDELINES.md)。
 
 ## 7. 版本演进（git 摘要）
@@ -209,5 +213,10 @@ Rust helper 验证事务和 Win32 进程身份，等待 Electron 与 JVM 都退�
 | v0.7.0 | AI 跨会话记忆、用量/缓存适配、删除与恢复安全；预发行，完整 120 §7 评测仍待补齐 |
 | v0.7.1 | 多供应商/模型与预设、并发验证、四种记忆工具与活动历史、全局运行限制；schema 11；修复滚动、索引复用与来源删除 |
 | v0.7.2 | 会话标题与导航、四个会话工具、多会话并行、人工排队与插话；schema 14；版本材料在开始 v0.7.3 前统一归档 |
+| v0.7.3 | 学习资料读取 / 新增 / 修改 / 删除工具、全部内置工具全局启停、模型容量必填与入口精简；schema 17 |
+| v0.8.0 | 独立 AI 助手窗口（固定、置顶、双击改名、引用/重新生成）与软件内便携更新（Rust helper + 清单校验 + 停机备份恢复）；schema 18 |
+| v0.8.1 | 失败自动重连、会话内逐轮跳转刻度、助手模型选择持久化、设置与日历页面上下文适配 |
+| v0.8.2 | 笔记混合检索接入资料工具、联网搜索与网页读取工具、原地重试与会话独立选模、实际主请求上下文统计与逐请求详情；schema 19–21 |
+| v0.8.3（预发行准备，插队于 v0.9 之前） | 统一上下文管理与窗口阈值自动压缩（continuation-v3 摘要正文契约）、实时流式与回答过程时间线、缓存用量缺失推断口径（schema 22）；并纳入 PR #82 的 5 项急迫修复：主窗口 `600×480` 半屏适配、刷题题号/按 `entryId` 持久标红/下一题按钮与快捷键、Esc 快捷键按作用域可录制、常规练习进行中进度持久化与恢复、编辑器段落/标题/图片左中右对齐（「优化 AI 兜底」有意延后） |
 
 更细提交说明用：`git log --oneline`。
