@@ -825,6 +825,8 @@ mark.kp-search-highlight.kp-search-highlight-active {
 .editor-content .ProseMirror h4,
 .editor-content .ProseMirror h5,
 .editor-content .ProseMirror h6 { scroll-margin-top: 64px; }
+.editor-content .ProseMirror [data-text-align='center'] { text-align: center; }
+.editor-content .ProseMirror [data-text-align='right'] { text-align: right; }
 .editor-content .ProseMirror code { padding: 2px 5px; border-radius: 4px; background: var(--subtle-bg); }
 .editor-content .ProseMirror ul,
 .editor-content .ProseMirror ol { margin: 0 0 12px; padding-left: 1.7em; }
@@ -1092,6 +1094,8 @@ html[data-theme='dark'] {
 .file-block.file-block--image { padding: 0; border: 0; background: transparent; }
 .file-block.file-block--image.is-selected { outline: none; }
 .file-image-figure { position: relative; width: fit-content; max-width: 100%; margin: 0; border-radius: var(--radius-md); }
+.file-image-figure.align-center { margin-inline: auto; }
+.file-image-figure.align-right { margin-left: auto; margin-right: 0; }
 .file-image-figure .file-image-preview { display: block; max-width: 100%; max-height: none; height: auto; margin: 0; border-radius: var(--radius-md); }
 .file-image-figure.has-width .file-image-preview { width: 100%; }
 .file-block--image.is-selected .file-image-figure { outline: 2px solid color-mix(in srgb, var(--accent) 40%, transparent); outline-offset: 2px; }

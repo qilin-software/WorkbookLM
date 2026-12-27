@@ -4,6 +4,9 @@ import { getMarkRange, posToDOMRect } from '@tiptap/core';
 import { NodeSelection } from '@tiptap/pm/state';
 import { CellSelection } from '@tiptap/pm/tables';
 import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
   Baseline,
   Bold,
   Check,
@@ -28,6 +31,7 @@ import { MenuPopover, type MenuSection } from './MenuPopover';
 import { BLOCK_KIND_LABEL, BLOCK_KIND_OPTIONS } from './commandCatalog';
 import { blockAtSelection, currentBlockKind, duplicateBlock, editSelectedMathBlock, turnInto, type BlockKind, type NotebookKeymapStorage } from './blockCommands';
 import { TEXT_COLORS, TEXT_COLOR_LABELS, isTextColor, type TextColor } from './textColors';
+import { activeTextAlign, canSetTextAlign, type TextAlign } from './textAlign';
 import { canOpenExternally, normalizeHref, openExternalLink } from './links';
 
 interface BubbleSnapshot {
@@ -53,6 +57,8 @@ interface BubbleSnapshot {
   readonly subscript: boolean;
   readonly textColor: TextColor | null;
   readonly highlight: TextColor | 'default' | null;
+  readonly textAlign: TextAlign | null;
+  readonly canAlign: boolean;
   readonly linkHref: string | null;
 }
 
@@ -107,6 +113,8 @@ function snapshotOf(editor: Editor): BubbleSnapshot {
     subscript: editor.isActive('subscript'),
     textColor: isTextColor(textColor) ? textColor : null,
     highlight: editor.isActive('highlight') ? (isTextColor(highlightColor) ? highlightColor : 'default') : null,
+    textAlign: activeTextAlign(editor),
+    canAlign: typeof editor.commands.setTextAlign === 'function' && canSetTextAlign(editor),
     linkHref: editor.isActive('link') ? String(editor.getAttributes('link').href ?? '') : null
   };
 }
@@ -358,6 +366,17 @@ export function EditorBubbleMenu({ editor }: { editor: Editor }): JSX.Element | 
     }
   ];
 
+  const alignSections: MenuSection[] = [{
+    key: 'align',
+    title: '对齐方式',
+    items: [
+      { key: 'align-left', label: '左对齐', icon: <AlignLeft size={15} />, shortcut: 'Ctrl+Shift+L', active: snapshot.textAlign === 'left', onSelect: () => { chain().setTextAlign('left').run(); } },
+      { key: 'align-center', label: '居中', icon: <AlignCenter size={15} />, shortcut: 'Ctrl+Shift+E', active: snapshot.textAlign === 'center', onSelect: () => { chain().setTextAlign('center').run(); } },
+      { key: 'align-right', label: '右对齐', icon: <AlignRight size={15} />, shortcut: 'Ctrl+Shift+R', active: snapshot.textAlign === 'right', onSelect: () => { chain().setTextAlign('right').run(); } }
+    ]
+  }];
+  const AlignTriggerIcon = snapshot.textAlign === 'center' ? AlignCenter : snapshot.textAlign === 'right' ? AlignRight : AlignLeft;
+
   const href = snapshot.linkHref ?? '';
 
   return (
@@ -422,6 +441,11 @@ export function EditorBubbleMenu({ editor }: { editor: Editor }): JSX.Element | 
             <BubbleMenuButton label="文字与背景颜色" ariaLabel="颜色" sections={colorSections}>
               <Baseline size={15} aria-hidden="true" />
             </BubbleMenuButton>
+            {snapshot.canAlign ? (
+              <BubbleMenuButton label="对齐方式" ariaLabel="对齐方式" sections={alignSections}>
+                <AlignTriggerIcon size={15} aria-hidden="true" />
+              </BubbleMenuButton>
+            ) : null}
             <BubbleButton label="上标" icon={<Superscript size={15} />} active={snapshot.superscript} shortcut="Ctrl+." onClick={() => { chain().toggleSuperscript().run(); }} />
             <BubbleButton label="下标" icon={<Subscript size={15} />} active={snapshot.subscript} shortcut="Ctrl+," onClick={() => { chain().toggleSubscript().run(); }} />
             <BubbleButton label="转为行内公式" icon={<Radical size={15} />} active={snapshot.inlineMath} disabled={!snapshot.singleBlock || snapshot.mixedInlineMath} title={snapshot.mixedInlineMath ? '请仅选择普通文字，或单独选择一个公式进行还原' : undefined} onClick={toInlineMath} />
