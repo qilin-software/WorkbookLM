@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button, Divider, Empty, Message, Tag, Typography } from '@arco-design/web-react';
 import { ChevronLeft, ChevronRight, Eye } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -7,11 +7,12 @@ import { MarkdownContent } from '../../components/markdown/MarkdownRenderer';
 import { completeStudy } from '../../lib/study';
 import { truncateTitle } from '../../lib/studyPlan';
 import { applyCurveAnswer, buildCurveQueue, deriveStubbornIds, readSessionCurveConfig } from '../../lib/sessionCurve';
-import type { CurveEntry, CurveItemState } from '../../lib/sessionCurve';
+import type { CurveEntry, CurveItemState, SessionCurveConfig } from '../../lib/sessionCurve';
 import { finishDayQueueStep } from '../../components/DayQueueSessionBar';
 import { SessionPlanRecommendModal } from '../../components/SessionPlanRecommendModal';
 import type { StubbornCandidate } from '../../components/SessionPlanRecommendModal';
 import { useRegisterPageContext } from '../../hooks/useRegisterPageContext';
+import type { KnowledgeMemorizeProgressSnapshot } from '../../lib/practiceProgress';
 
 export interface KnowledgeMemorizeSessionProps {
   contextActive?: boolean;
@@ -27,6 +28,17 @@ export interface KnowledgeMemorizeSessionProps {
   planDate?: string;
   planResourceId?: number;
   dayQueueMode?: boolean;
+  /** 从本地缓存恢复的背诵进度快照 */
+  initialProgress?: KnowledgeMemorizeProgressSnapshot | null;
+  /** 进度变化回调（由外层决定是否持久化） */
+  onProgressChange?: (snapshot: {
+    curveQueue: CurveEntry[];
+    curveStates: Record<number, CurveItemState>;
+    curveLoops: number;
+    curveConfig: SessionCurveConfig;
+    index: number;
+    submittedRatings: Array<[number, boolean]>;
+  }) => void;
   /** 会话结束弹窗关闭后回调：父级据此切回背诵选择 / 知识库界面。 */
   onFinish?: () => void;
 }
@@ -35,22 +47,43 @@ export interface KnowledgeMemorizeSessionProps {
  * 背知识点会话：短周期记忆曲线（多轮循环 + 错题重复）的播放界面。
  * 由「练习 → 背诵 → 背知识点」面板与知识点页深链（日历/今日队列）共用。
  */
-export function KnowledgeMemorizeSession({ points, questions, ids, singleLoop, planItemId, planDate, planResourceId, dayQueueMode, onFinish, contextActive = true }: KnowledgeMemorizeSessionProps): JSX.Element {
+export function KnowledgeMemorizeSession({ points, questions, ids, singleLoop, planItemId, planDate, planResourceId, dayQueueMode, initialProgress, onProgressChange, onFinish, contextActive = true }: KnowledgeMemorizeSessionProps): JSX.Element {
   const navigate = useNavigate();
   const [curveLoops] = useState(() => {
+    if (initialProgress) return initialProgress.curveLoops;
     const config = readSessionCurveConfig();
     return singleLoop || !config.enabled ? 1 : config.loops;
   });
-  const curveConfigRef = useRef(readSessionCurveConfig());
-  const [curveQueue, setCurveQueue] = useState<CurveEntry[]>(() => buildCurveQueue(ids, curveLoops));
-  const [curveStates, setCurveStates] = useState<Record<number, CurveItemState>>({});
-  const [index, setIndex] = useState(0);
+  const curveConfigRef = useRef(initialProgress?.curveConfig ?? readSessionCurveConfig());
+  const [curveQueue, setCurveQueue] = useState<CurveEntry[]>(
+    () => initialProgress?.curveQueue ?? buildCurveQueue(ids, curveLoops)
+  );
+  const [curveStates, setCurveStates] = useState<Record<number, CurveItemState>>(
+    () => initialProgress?.curveStates ?? {}
+  );
+  const [index, setIndex] = useState(() => initialProgress?.index ?? 0);
   const [revealed, setRevealed] = useState(false);
   // SM-2 记「会话最终态」：每条已提交的会/不会判定；翻转时 forceAdvance 覆盖重提
-  const [submittedRatings, setSubmittedRatings] = useState<Map<number, boolean>>(new Map());
+  const [submittedRatings, setSubmittedRatings] = useState<Map<number, boolean>>(
+    () => new Map(initialProgress?.submittedRatings ?? [])
+  );
   const [recommendVisible, setRecommendVisible] = useState(false);
   const [recommendPayload, setRecommendPayload] = useState<{ pointIds?: number[]; stubborn?: StubbornCandidate[] }>({});
   const recommendShownRef = useRef(false);
+  const onProgressChangeRef = useRef(onProgressChange);
+  onProgressChangeRef.current = onProgressChange;
+
+  useEffect(() => {
+    if (!onProgressChangeRef.current || !curveQueue.length) return;
+    onProgressChangeRef.current({
+      curveQueue,
+      curveStates,
+      curveLoops,
+      curveConfig: curveConfigRef.current,
+      index,
+      submittedRatings: Array.from(submittedRatings.entries())
+    });
+  }, [curveLoops, curveQueue, curveStates, index, submittedRatings]);
 
   const pointById = new Map(points.map((point) => [point.id, point]));
   const currentEntry = curveQueue[index];

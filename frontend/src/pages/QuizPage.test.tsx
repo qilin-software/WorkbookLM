@@ -202,4 +202,31 @@ describe('QuizPage — 错题标红与下一题交互', () => {
       expect(screen.getByText('第 2 / 3 题')).toBeInTheDocument();
     });
   });
+
+  it('保留练习进度：离开页面后重返自动恢复题号与作答状态，点击重新选择后清空进度', async () => {
+    const first = renderQuiz();
+    await startQuiz();
+
+    // 第 1 题答错并切到第 2 题
+    fireEvent.click(screen.getByRole('button', { name: /正确/ }));
+    fireEvent.click(screen.getByRole('button', { name: '提交答案' }));
+    await screen.findByText('回答错误，正确答案：错误');
+    fireEvent.click(screen.getAllByRole('button', { name: '下一题' })[0]);
+    await screen.findByText('第 2 / 4 题');
+
+    // 卸载并重新挂载（模拟切换页面或重启应用）
+    first.unmount();
+    renderQuiz();
+
+    // 自动恢复到第 2 / 4 题，且第 1 题在题号面板中保持红色错题状态
+    await screen.findByText('第 2 / 4 题');
+    const restoredPalette = Array.from(document.querySelectorAll<HTMLButtonElement>('.palette-item'));
+    expect(restoredPalette).toHaveLength(4);
+    expect(restoredPalette[0].className).toContain('wrong');
+
+    // 点击「重新选择」清空已保存进度
+    fireEvent.click(screen.getByRole('button', { name: '重新选择' }));
+    await screen.findByText('练习设置');
+    expect(localStorage.getItem('drill.quiz.progress.v1')).toBeNull();
+  });
 });

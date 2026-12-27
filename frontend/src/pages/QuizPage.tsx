@@ -25,14 +25,9 @@ import type { CurveEntry, CurveItemState } from '../lib/sessionCurve';
 import { usePersistSlice } from '../hooks/useViewState';
 import { captureIdSet, putScoped, readIdSet, readPageSlice } from '../lib/viewState';
 import { describeAccelerator, describeAccelerators, resolveShortcutAction } from '../lib/shortcuts';
+import { clearQuizProgress, loadQuizProgress, saveQuizProgress, type AnsweredQuestionState } from '../lib/practiceProgress';
 
 const { Text } = Typography;
-
-interface AnsweredQuestionState {
-  selected: string[];
-  textAnswer: string;
-  result: SubmitResult;
-}
 
 function AddToNoteModal({ question, visible, onClose }: { question?: Question; visible: boolean; onClose: () => void }): JSX.Element {
   const [notebookId, setNotebookId] = useState<number>();
@@ -102,23 +97,30 @@ export function QuizPage({ contextActive = true }: { contextActive?: boolean } =
   const scheduleIdFromQuery = Number(searchParams.get('scheduleId')) || undefined;
   /** Single-resource deep link → CompletePlanButton can target that resource. */
   const planResourceId = questionIds?.length === 1 ? questionIds[0] : undefined;
+  const allowProgressPersistence = !autoStart && !fromQueue && !fromPlanDeepLink && !questionIds?.length;
+  const [initialProgress] = useState(() => (allowProgressPersistence ? loadQuizProgress() : null));
+  const initialEntryAnswer = initialProgress
+    ? initialProgress.answerStates[initialProgress.curveQueue[initialProgress.index]?.entryId]
+    : undefined;
   const cachedPractice = readPageSlice('practice');
-  const [bankId, setBankId] = useState<number | undefined>(initialBank ?? cachedPractice.quizBankId);
+  const [bankId, setBankId] = useState<number | undefined>(initialBank ?? initialProgress?.bankId ?? cachedPractice.quizBankId);
   const questionsQuery = useQuery({ queryKey: ['quiz-questions', bankId], queryFn: () => get<Question[]>(`/api/banks/${bankId}/questions`), enabled: bankId !== undefined && (!questionIds?.length || fromBank) });
-  const [selectedQuestionIds, setSelectedQuestionIds] = useState<number[]>(questionIds ?? []);
+  const [selectedQuestionIds, setSelectedQuestionIds] = useState<number[]>(
+    questionIds ?? (initialProgress?.selectedQuestionIds.length ? initialProgress.selectedQuestionIds : [])
+  );
   /** 已套用记忆勾选的题库；未套用前不写记忆，避免旧选择覆盖。必须是 state，否则套用同值时不会重渲染。 */
-  const [selectionHydratedBank, setSelectionHydratedBank] = useState<number | undefined>(undefined);
-  const [session, setSession] = useState<QuizSession>();
-  const [index, setIndex] = useState(0);
-  const [selected, setSelected] = useState<string[]>([]);
-  const [textAnswer, setTextAnswer] = useState('');
-  const [result, setResult] = useState<SubmitResult>();
+  const [selectionHydratedBank, setSelectionHydratedBank] = useState<number | undefined>(initialProgress?.bankId);
+  const [session, setSession] = useState<QuizSession | undefined>(initialProgress?.session);
+  const [index, setIndex] = useState(initialProgress?.index ?? 0);
+  const [selected, setSelected] = useState<string[]>(initialEntryAnswer?.selected ?? []);
+  const [textAnswer, setTextAnswer] = useState(initialEntryAnswer?.textAnswer ?? '');
+  const [result, setResult] = useState<SubmitResult | undefined>(initialEntryAnswer?.result);
   const [submitting, setSubmitting] = useState(false);
   const [masterPassword, setMasterPassword] = useState('');
   const [noteQuestion, setNoteQuestion] = useState<Question>();
   const [noteVisible, setNoteVisible] = useState(false);
   /** 按队列条目 entryId 索引作答状态，错题重现时原槽位保留红色错题标记，新重现槽位以未作答状态开始。 */
-  const [answerStates, setAnswerStates] = useState<Record<string, AnsweredQuestionState>>({});
+  const [answerStates, setAnswerStates] = useState<Record<string, AnsweredQuestionState>>(initialProgress?.answerStates ?? {});
   const [planVisible, setPlanVisible] = useState(false);
   const [planItems, setPlanItems] = useState<Array<{ resourceId: number; title: string }>>([]);
   const [recommendVisible, setRecommendVisible] = useState(false);
@@ -129,9 +131,27 @@ export function QuizPage({ contextActive = true }: { contextActive?: boolean } =
   const recommendShownRef = useRef(false);
   const autoStartedRef = useRef(false);
   // 会话内记忆曲线：答错题延迟重现
-  const [curveQueue, setCurveQueue] = useState<CurveEntry[]>([]);
-  const [curveStates, setCurveStates] = useState<Record<number, CurveItemState>>({});
-  const curveConfigRef = useRef(readSessionCurveConfig());
+  const [curveQueue, setCurveQueue] = useState<CurveEntry[]>(initialProgress?.curveQueue ?? []);
+  const [curveStates, setCurveStates] = useState<Record<number, CurveItemState>>(initialProgress?.curveStates ?? {});
+  const curveConfigRef = useRef(initialProgress?.curveConfig ?? readSessionCurveConfig());
+
+  useEffect(() => {
+    if (initialProgress?.session.sessionId) setSessionId(initialProgress.session.sessionId);
+  }, [initialProgress, setSessionId]);
+
+  useEffect(() => {
+    if (!allowProgressPersistence || !session || !curveQueue.length) return;
+    saveQuizProgress({
+      bankId,
+      selectedQuestionIds,
+      session,
+      curveQueue,
+      curveStates,
+      curveConfig: curveConfigRef.current,
+      index,
+      answerStates
+    });
+  }, [allowProgressPersistence, answerStates, bankId, curveQueue, curveStates, index, selectedQuestionIds, session]);
 
   useEffect(() => {
     if (!bankId && banksQuery.data?.length) setBankId(banksQuery.data[0].id);
@@ -266,6 +286,7 @@ export function QuizPage({ contextActive = true }: { contextActive?: boolean } =
 
   /** 结束当前会话，回到练习初始（选题）界面。会话结束弹窗关闭与「重新选择」共用。 */
   const resetToSetup = (): void => {
+    if (allowProgressPersistence) clearQuizProgress();
     setSession(undefined);
     setResult(undefined);
     setMasterPassword('');
