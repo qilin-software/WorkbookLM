@@ -1443,7 +1443,7 @@ html[data-theme='dark'] {
 .ai-tool-heading, .ai-tool-row-button { display: flex; align-items: flex-start; gap: 8px; width: 100%; min-width: 0; padding: 7px 4px; border: 0; border-radius: var(--radius-sm); background: transparent; color: inherit; text-align: left; font: inherit; cursor: pointer; }
 .ai-tool-heading:hover, .ai-tool-row-button:hover { background: var(--hover-bg); }
 .ai-tool-heading:focus-visible, .ai-tool-row-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.ai-tool-copy { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.ai-tool-copy { display: flex; flex: 1; min-width: 0; flex-flow: row wrap; align-items: baseline; gap: 0 8px; overflow-wrap: anywhere; }
 .ai-tool-title { color: var(--text); }
 .ai-tool-meta, .ai-tool-result, .ai-tool-time { color: var(--muted); font-size: 11px; }
 .ai-tool-icon { flex: 0 0 16px; margin-top: 1px; }
@@ -1454,13 +1454,21 @@ html[data-theme='dark'] {
 .ai-tool-chevron.is-open { transform: rotate(90deg); }
 .ai-tool-list { padding: 0 0 0 11px; margin: 3px 0 4px 11px; list-style: none; border-left: 1px solid var(--line); max-height: 480px; overflow-y: auto; overscroll-behavior: contain; }
 .ai-tool-row { min-width: 0; }
-/* 过程里的思考与过渡正文：弱化显示，与工具行同列排布。 */
-.ai-tool-segment { min-width: 0; margin: 4px 0 6px; }
-.ai-tool-segment .chat-reasoning { margin: 0 0 4px; }
-.ai-tool-commentary { color: var(--muted); font-size: 12.5px; line-height: 1.6; overflow-wrap: anywhere; }
-.ai-tool-commentary > :first-child { margin-top: 0; }
-.ai-tool-commentary > :last-child { margin-bottom: 0; }
-.ai-tool-segment-note { margin: 2px 0 0; font-size: 11px; color: var(--muted); }
+/* 回答过程时间线：思考、说明、工具各占一行；生成中平铺，结束后收在摘要行下。 */
+.ai-tool-list .ai-tool-row-button { padding: 4px; }
+.ai-tool-list.is-flat { margin: 0; padding: 0; border-left: 0; max-height: none; overflow: visible; }
+.ai-step { min-width: 0; }
+.ai-step-line { display: flex; flex: 1; min-width: 0; align-items: baseline; gap: 8px; }
+.ai-step-label { flex-shrink: 0; color: var(--text); }
+.ai-step-preview { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ai-step-body { margin: 0 0 6px 28px; padding-left: 10px; border-left: 2px solid var(--line); font-size: 12.5px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow-y: auto; }
+.ai-step-body.is-live { max-height: 168px; }
+.ai-step-body.is-clipped { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 28px); mask-image: linear-gradient(to bottom, transparent 0, #000 28px); }
+.ai-step-body.is-note { white-space: normal; }
+.ai-step-body.is-note > :first-child, .ai-step-body.is-note .markdown-content > :first-child { margin-top: 0; }
+.ai-step-body.is-note > :last-child, .ai-step-body.is-note .markdown-content > :last-child { margin-bottom: 0; }
+.ai-step-note { margin: 0 0 4px 28px; font-size: 11px; }
+.ai-step-status { display: flex; align-items: center; gap: 8px; padding: 4px; }
 .ai-tool-time { flex-shrink: 0; padding-top: 1px; font-variant-numeric: tabular-nums; }
 .ai-tool-details { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 10px; margin: 2px 0 10px 28px; font-size: 11px; }
 .ai-tool-details[hidden] { display: none; }
@@ -1468,7 +1476,6 @@ html[data-theme='dark'] {
 .ai-tool-details dd { color: var(--text); }
 .ai-tool-details code { font-size: inherit; white-space: normal; }
 .ai-tool-note { margin: 4px 0 8px 28px; color: var(--warn-text); overflow-wrap: anywhere; }
-.ai-tool-answer { margin: 4px 0 0 28px; font-size: 11px; color: var(--muted); }
 @keyframes ai-tool-spin { to { transform: rotate(360deg); } }
 @media (max-width: 420px) {
   .ai-tool-row-button { flex-wrap: wrap; gap: 4px 6px; }
@@ -1580,11 +1587,6 @@ html[data-theme='dark'] {
 .ai-modal-model-row.selected { background: var(--accent-soft-2); }
 .ai-modal-model-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: transparent; border: 0; padding: 4px 6px; text-align: left; cursor: pointer; color: inherit; font: inherit; }
 .ai-modal-model-name:hover { color: var(--accent); }
-/* 流式思考链（可折叠） */
-.chat-reasoning { margin: 0 0 8px; border: 1px dashed var(--line); border-radius: var(--radius-sm); background: var(--subtle-bg); }
-.chat-reasoning summary { cursor: pointer; padding: 5px 10px; color: var(--muted); font-size: 12px; user-select: none; }
-.chat-reasoning[open] summary { border-bottom: 1px dashed var(--line); }
-.chat-reasoning-body { padding: 8px 10px; color: var(--muted); font-size: 12.5px; line-height: 1.6; white-space: pre-wrap; max-height: 260px; overflow-y: auto; }
 /* 流式输出光标 */
 .chat-stream-cursor { display: inline-block; width: 7px; height: 15px; margin-left: 2px; vertical-align: text-bottom; background: var(--accent); border-radius: 1px; animation: chat-cursor-blink 900ms step-end infinite; }
 @keyframes chat-cursor-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }

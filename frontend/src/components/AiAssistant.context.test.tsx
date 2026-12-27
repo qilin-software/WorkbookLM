@@ -39,6 +39,10 @@ const chatRequestId = (): string => {
   return String((call?.[1] as { requestId?: string } | undefined)?.requestId ?? '');
 };
 
+/** 文档顺序：second 是否排在 first 之后（压缩标识必须留在压缩发生的位置）。 */
+const follows = (first: Element | null, second: Element | null): boolean =>
+  Boolean(first && second && (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING));
+
 const contextAudit = {
   schemaVersion: 1,
   planId: 'plan-7',
@@ -151,17 +155,22 @@ describe('AiAssistant 记忆徽标与上下文检查器', () => {
     fireEvent.change(screen.getByPlaceholderText(/提问/), { target: { value: '继续长会话' } });
     fireEvent.click(screen.getByRole('button', { name: '发送' }));
     await waitFor(() => expect(streamControl.callbacks).not.toBeNull());
-    act(() => streamControl.callbacks!.onMetadata!({ requestId: chatRequestId(), contextCompaction: { running: true } }));
+    act(() => streamControl.callbacks!.onMetadata!({ requestId: chatRequestId(),
+      contextCompaction: { running: true, marks: [{ tools: 0, segments: 0 }] } }));
     expect(await screen.findByText('正在压缩上下文…')).toBeTruthy();
     expect(document.querySelector('.context-compaction-status svg')).not.toBeNull();
     expect(document.querySelector('.chat-stream-cursor')).toBeNull();
-    act(() => streamControl.callbacks!.onMetadata!({ requestId: chatRequestId(), contextCompaction: { running: false, completed: true } }));
+    act(() => streamControl.callbacks!.onMetadata!({ requestId: chatRequestId(),
+      contextCompaction: { running: false, completed: true, marks: [{ tools: 0, segments: 0, completed: true }] } }));
     expect(await screen.findByText('上下文已自动压缩')).toBeTruthy();
     await act(async () => finish({ reply: '压缩后继续回答', reasoning: '', protocolVersion: 2,
       requestId: chatRequestId(), sessionId: 10, status: 'COMPLETED', stateDurable: true, persistenceStatus: 'saved' }));
     expect(await screen.findByText('压缩后继续回答')).toBeTruthy();
     expect(screen.queryByText('正在压缩上下文…')).toBeNull();
     expect(screen.getAllByText('上下文已自动压缩')).toHaveLength(1);
+    // 压缩发生在这一轮任何步骤之前：标识留在过程开头，不跟着回答正文跑到最后。
+    expect(follows(screen.getByText('上下文已自动压缩'), screen.getByText('压缩后继续回答'))).toBe(true);
+    expect(follows(screen.getByText('压缩后继续回答'), screen.getByText('上下文已自动压缩'))).toBe(false);
     expect(apiPost.mock.calls.filter(([url]) => url === '/api/ai/chat')).toHaveLength(1);
   });
 
@@ -174,8 +183,10 @@ describe('AiAssistant 记忆徽标与上下文检查器', () => {
     fireEvent.change(screen.getByPlaceholderText(/提问/), { target: { value: '继续长会话' } });
     fireEvent.click(screen.getByRole('button', { name: '发送' }));
     await waitFor(() => expect(streamControl.callbacks).not.toBeNull());
-    act(() => streamControl.callbacks!.onMetadata!({ requestId: chatRequestId(), contextCompaction: { running: true } }));
-    act(() => streamControl.callbacks!.onMetadata!({ requestId: chatRequestId(), contextCompaction: { running: false, completed: false } }));
+    act(() => streamControl.callbacks!.onMetadata!({ requestId: chatRequestId(),
+      contextCompaction: { running: true, marks: [{ tools: 0, segments: 0 }] } }));
+    act(() => streamControl.callbacks!.onMetadata!({ requestId: chatRequestId(),
+      contextCompaction: { running: false, completed: false, marks: [{ tools: 0, segments: 0, completed: false }] } }));
     await act(async () => finish({ reply: '原上下文继续回答', reasoning: '', requestId: chatRequestId(), status: 'COMPLETED' }));
     expect(await screen.findByText('原上下文继续回答')).toBeTruthy();
     expect(screen.queryByText('上下文已自动压缩')).toBeNull();
@@ -187,11 +198,14 @@ describe('AiAssistant 记忆徽标与上下文检查器', () => {
     apiGet.mockImplementation((url: string) => url.includes('/history') ? Promise.resolve(historyPage([
       { id: 201, role: 'user', content: '继续长会话', requestId: TURN_ID, turnStatus: 'COMPLETED' },
       { id: 202, role: 'assistant', content: '历史回答', requestId: TURN_ID, turnStatus: 'COMPLETED',
-        contextCompaction: { running: false, completed: true } }
+        contextCompaction: { running: false, completed: true, marks: [{ tools: 0, segments: 0, completed: true }] } }
     ])) : originalGet(url));
     renderAssistant();
     expect(await screen.findByText('历史回答')).toBeTruthy();
     expect(screen.getAllByText('上下文已自动压缩')).toHaveLength(1);
+    expect(follows(screen.getByText('上下文已自动压缩'), screen.getByText('历史回答'))).toBe(true);
+    // 这一轮只有压缩标识、没有可折叠的步骤：不套一层摘要标题。
+    expect(document.querySelector('.ai-tool-heading')).toBeNull();
     expect(screen.queryByText('正在压缩上下文…')).toBeNull();
   });
   it('计数来自本轮 done，徽标出现前没有额外请求', async () => {

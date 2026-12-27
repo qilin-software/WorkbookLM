@@ -78,7 +78,8 @@ export interface TurnStatusView {
 }
 
 export type TurnEvent =
-  | { type: 'compaction'; requestId: string; running: boolean; completed?: boolean }
+  | { type: 'compaction'; requestId: string; running: boolean; completed?: boolean;
+      marks?: import('../lib/aiStream').CompactionMark[] }
   | { type: 'recovery'; requestId: string; recovery: AiRecovery | null }
   | { type: 'supplements'; requestId: string; supplements: ChatSupplement[] }
   | { type: 'snapshot'; requestId: string; status: TurnStatusView }

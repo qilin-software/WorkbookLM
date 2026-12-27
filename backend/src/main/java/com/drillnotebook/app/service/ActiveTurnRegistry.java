@@ -67,7 +67,13 @@ public class ActiveTurnRegistry {
         public boolean contextCompacting() { return contextCompaction.running(); }
         public void contextCompacting(boolean value) { contextCompaction = contextCompaction.withRunning(value); }
         public com.drillnotebook.app.model.ContextCompaction contextCompaction() { return contextCompaction; }
-        public void contextCompactionSucceeded() { contextCompaction = contextCompaction.succeeded(); }
+        /** 一次压缩开始：锚点取此刻已有的工具行与过程步骤段，之后的新步骤排在它下面。 */
+        public void contextCompactionStarted() {
+            contextCompaction = contextCompaction.started(toolActivities.size(), processSegments.size());
+        }
+        public void contextCompactionSucceeded() {
+            contextCompaction = contextCompaction.succeeded(toolActivities.size(), processSegments.size());
+        }
 
         public com.drillnotebook.app.model.AiRequestDiagnostics requestDiagnostics() { return requestDiagnostics; }
         public synchronized void requestStage(com.drillnotebook.app.model.AiRequestDiagnostics.Stage stage) {

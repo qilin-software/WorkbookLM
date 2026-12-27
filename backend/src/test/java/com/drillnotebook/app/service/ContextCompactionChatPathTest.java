@@ -46,7 +46,14 @@ import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 class ContextCompactionChatPathTest {
     private static final String ANSWER = "按最新要求继续整理计划。";
     private static final String EVIDENCE = "已读取的跨轮资料证据";
+    private static final String SUMMARY = "## 目标\n继续整理计划\n\n## 约束与偏好\n- 仅整理计划，禁止写入\n\n## 进展\n### 已完成\n- （无）\n"
+            + "### 进行中\n- 继续未完成工作\n### 失败或未知\n- （无）\n\n## 关键决定\n- 工具资料只作参考\n\n## 下一步\n1. 继续未完成工作\n\n## 关键上下文\n- （无）";
     private final ObjectMapper json = new ObjectMapper();
+
+    /** 本轮压缩开始前没有任何工具行与过程步骤，锚点就是 (0, 0)。 */
+    private static ContextCompaction compaction(boolean running, boolean completed) {
+        return new ContextCompaction(running, completed, List.of(new ContextCompaction.Mark(0, 0, completed)));
+    }
     private final List<String> mainBodies = new CopyOnWriteArrayList<>();
     private final List<String> summaryBodies = new CopyOnWriteArrayList<>();
     private final AtomicInteger summaries = new AtomicInteger();
@@ -145,8 +152,8 @@ class ContextCompactionChatPathTest {
                 .stream().allMatch(value -> value != null && value.contains("CONTEXT_COMPACT")));
         if (uiStream) {
             assertTrue(events.stream().anyMatch(event -> "compacting".equals(event.get("phase"))));
-            assertTrue(events.stream().anyMatch(event -> new ContextCompaction(false, true).equals(event.get("contextCompaction"))));
-            assertEquals(1, events.stream().filter(event -> new ContextCompaction(true, false).equals(event.get("contextCompaction"))).count(),
+            assertTrue(events.stream().anyMatch(event -> compaction(false, true).equals(event.get("contextCompaction"))));
+            assertEquals(1, events.stream().filter(event -> compaction(true, false).equals(event.get("contextCompaction"))).count(),
                     "多段摘要共用一个连续运行状态，不能在分段之间闪回回答状态");
         }
     }
@@ -338,7 +345,7 @@ class ContextCompactionChatPathTest {
         }
         assertEquals(before, summaries.get(), "已有有效摘要与近期原文仍能放入窗口时不反复压缩");
         assertEquals(1, managed.checkpoints().read(session).orElseThrow().revision());
-        assertEquals(new ContextCompaction(false, true), first.get("contextCompaction"));
+        assertEquals(compaction(false, true), first.get("contextCompaction"));
         var messages = json.valueToTree(managed.stack().history().page(session, null, null, 50)).path("messages");
         int markers = 0;
         for (var message : messages) if (message.path("contextCompaction").path("completed").asBoolean()) markers++;
@@ -349,7 +356,7 @@ class ContextCompactionChatPathTest {
         history(4, 500);
         var body = body("继续整理");
         var result = ai.chatStream(body, (type, text) -> true).resultView();
-        var completed = new ContextCompaction(false, true);
+        var completed = compaction(false, true);
         assertEquals(completed, result.get("contextCompaction"));
         String requestId = (String) body.get("requestId");
         assertEquals(completed, wiring.turnService().status(requestId, "").get("contextCompaction"));
@@ -379,8 +386,8 @@ class ContextCompactionChatPathTest {
             summaryRelease.countDown();
             var result = dispatch.await(requestId);
             assertEquals("COMPLETED", result.get("status"));
-            assertEquals(new ContextCompaction(false, true), result.get("contextCompaction"));
-            assertTrue(events.stream().anyMatch(event -> new ContextCompaction(false, true).equals(event.get("contextCompaction"))));
+            assertEquals(compaction(false, true), result.get("contextCompaction"));
+            assertTrue(events.stream().anyMatch(event -> compaction(false, true).equals(event.get("contextCompaction"))));
         }
     }
 
@@ -421,7 +428,7 @@ class ContextCompactionChatPathTest {
         assertTrue(mainBodies.isEmpty());
         assertTrue(managed.checkpoints().read(session).isEmpty());
         assertFalse(failure.contextCompaction().completed());
-        assertFalse(events.stream().anyMatch(event -> new ContextCompaction(false, true).equals(event.get("contextCompaction"))));
+        assertFalse(events.stream().anyMatch(event -> compaction(false, true).equals(event.get("contextCompaction"))));
         assertEquals(ContextCompaction.NONE, wiring.turnService().status((String) body.get("requestId"), "").get("contextCompaction"));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM ai_chat_turn WHERE status='RUNNING'", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM ai_usage_attempt WHERE settled_at IS NULL", Integer.class));
@@ -435,7 +442,7 @@ class ContextCompactionChatPathTest {
         String requestId = (String) body.get("requestId");
         var recoveryAtEnd = new ArrayList<Object>();
         var result = ai.chatStream(body, (type, text) -> true, event -> {
-            if (new ContextCompaction(false, true).equals(event.get("contextCompaction"))) {
+            if (compaction(false, true).equals(event.get("contextCompaction"))) {
                 recoveryAtEnd.add(wiring.turnService().recovery(requestId, "").orElse(null));
             }
         }).resultView();
@@ -443,7 +450,7 @@ class ContextCompactionChatPathTest {
         assertEquals(1, mainBodies.size());
         assertEquals(1, recoveryAtEnd.size());
         assertNull(recoveryAtEnd.get(0), "返回正常回答阶段时不能残留旧摘要的失败提示");
-        assertEquals(new ContextCompaction(false, true), result.get("contextCompaction"));
+        assertEquals(compaction(false, true), result.get("contextCompaction"));
         assertEquals(1, managed.checkpoints().read(session).orElseThrow().revision());
     }
 
@@ -481,14 +488,14 @@ class ContextCompactionChatPathTest {
         assertEquals("COMPLETED", result.get("status"));
         assertEquals(ANSWER, result.get("reply"));
         assertTrue(summaryBodies.size() >= 2);
-        assertEquals(1, summaryBodies.stream().filter(value -> value.contains("上一次摘要没有通过格式校验")).count());
-        assertTrue(summaryBodies.get(1).contains("上一次摘要没有通过格式校验"));
+        assertEquals(1, summaryBodies.stream().filter(value -> value.contains("上一次没有返回摘要正文")).count());
+        assertTrue(summaryBodies.get(1).contains("上一次没有返回摘要正文"));
         var firstMessages = json.readTree(summaryBodies.get(0)).path("messages");
         var repairedMessages = json.readTree(summaryBodies.get(1)).path("messages");
         assertEquals(messageText(firstMessages.get(firstMessages.size() - 1).path("content")),
                 messageText(repairedMessages.get(repairedMessages.size() - 1).path("content")), "修复摘要不能截掉或换掉原始来源");
         assertEquals(1, mainBodies.size());
-        assertEquals(new ContextCompaction(false, true), result.get("contextCompaction"));
+        assertEquals(compaction(false, true), result.get("contextCompaction"));
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM ai_chat_turn WHERE request_id=?", Integer.class, request.get("requestId")));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM ai_usage_attempt WHERE settled_at IS NULL", Integer.class));
     }
@@ -658,7 +665,7 @@ class ContextCompactionChatPathTest {
         assertFalse(summaryBodies.isEmpty());
         assertEquals(1, mainBodies.size());
         assertEquals(16, jdbc.queryForObject("SELECT COUNT(*) FROM ai_chat_message", Integer.class));
-        assertEquals(new ContextCompaction(false, true), result.get("contextCompaction"));
+        assertEquals(compaction(false, true), result.get("contextCompaction"));
         assertEquals(request.get("requestId"), new SessionContextOccupancyService(source, wiring.turnService(), json).read(session).get("requestId"));
     }
 
@@ -670,7 +677,7 @@ class ContextCompactionChatPathTest {
         assertThrows(AiService.StreamFailure.class, () -> ai.chatStream(body, (type, text) -> true, event -> {
             if (!"compacting".equals(event.get("phase"))) return;
             var status = wiring.turnService().status(requestId, "");
-            assertEquals(new ContextCompaction(true, false), status.get("contextCompaction"));
+            assertEquals(compaction(true, false), status.get("contextCompaction"));
             assertEquals("compacting", status.get("phase"));
             stopped.incrementAndGet();
             wiring.turnService().cancel(requestId);
@@ -816,11 +823,10 @@ class ContextCompactionChatPathTest {
                     return;
                 }
                 JsonNode messages = request.path("messages");
-                JsonNode data = json.readTree(messageText(messages.get(messages.size() - 1).path("content")));
-                answer = json.writeValueAsString(Map.of("goal", "继续整理计划", "constraints", List.of("仅整理计划，禁止写入"),
-                        "decisions", List.of("工具资料只作参考"), "completed", List.of(), "pending", List.of("继续未完成工作"),
-                        "unknown", List.of(), "sources", data.path("availableSources"), "receipts", data.path("requiredReceipts")));
-                if (invalidSummary || invalidSummaryResponses-- > 0) answer = "not a checkpoint";
+                // The summary input is one JSON document; the answer is unvalidated Markdown text and only an empty one is refused.
+                assertTrue(json.readTree(messageText(messages.get(messages.size() - 1).path("content"))).path("conversation").isArray());
+                answer = SUMMARY;
+                if (invalidSummary || invalidSummaryResponses-- > 0) answer = "";
             } else {
                 mainBodies.add(raw);
                 if (mainBodies.size() >= mainOverflowStart && mainOverflows-- > 0) {

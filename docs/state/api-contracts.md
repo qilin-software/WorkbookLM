@@ -236,9 +236,9 @@ SSE 事件格式：`event:<name>` + `data:<json>`；事件名：
 
 SSE 每 10 秒发送注释心跳，不再固定五分钟关闭。v2 任务由后端持有，断连只取消订阅，任务继续；客户端从运行快照或同 requestId 查询恢复，停止必须显式调用。旧 v1 保留断连取消的兼容行为。关闭模型正文流式不关闭活动事件。`finishReason` 包含 `budget_stages/executions/output/time/context/repeated`、`request_timeout`、`request_timeout_idle`、`stream_error` 等；达限后的「继续」使用新 requestId 和可见后续消息，不自动重放原工具。
 
-压缩状态为 `contextCompaction:{running:boolean,completed:boolean}`。running 表示当前执行中，completed 表示本轮确实发布过合格检查点；2026-11-16 起不再把 running=false 当成成功。首份检查点生成时的 metadata 例为 `{sessionId,requestId,phase:"compacting",contextCompaction:{running:true,completed:false}}`，发布并保存完成进度后发送 `phase:"answer",contextCompaction:{running:false,completed:true}`。本轮此前已经成功、又开始压缩时两个字段可以同时为 true；停止或后续失败只清除 running，不抹去已有成功事实。
+压缩状态为 `contextCompaction:{running:boolean,completed:boolean,marks:[{tools:int,segments:int,completed:boolean}]}`。running 表示当前执行中，completed 表示本轮确实发布过合格检查点；2026-11-16 起不再把 running=false 当成成功。marks 是每次压缩的时间线锚点：压缩开始时记下此刻已有的工具行数（tools）与过程步骤段数（segments），界面据此把标识留在压缩发生的位置。首份检查点生成时的 metadata 例为 `{sessionId,requestId,phase:"compacting",contextCompaction:{running:true,completed:false,marks:[{tools:0,segments:0,completed:false}]}}`，发布并保存完成进度后发送 `phase:"answer",contextCompaction:{running:false,completed:true,marks:[{tools:0,segments:0,completed:true}]}`。本轮此前已经成功、又开始压缩时两个字段可以同时为 true；停止或后续失败只清除 running，不抹去已有成功事实，收尾时丢掉没成功那次的锚点。
 
-运行快照、普通 / SSE 终态、轮次查询及历史助手消息保留 completed；进度随现有 result metadata 加密保存，服务重建后仍可恢复。旧记录缺少 completed 时按 false 处理。前端运行时显示「正在压缩上下文…」，成功后保留「上下文已自动压缩」；只有 running 结束且没有成功事实时不显示完成标识。现有取消接口同时取消摘要请求。
+运行快照、普通 / SSE 终态、轮次查询及历史助手消息保留 completed 与锚点；进度随现有 result metadata 加密保存，服务重建后仍可恢复。旧记录缺少 completed 时按 false 处理；只有完成事实、没有锚点的旧记录按 `{tools:0,segments:0,completed:true}` 补一个，重载历史后标识不会消失。前端运行时显示「正在压缩上下文…」，成功后保留「上下文已自动压缩」；只有 running 结束且没有成功事实时不显示完成标识。现有取消接口同时取消摘要请求。
 
 #### 3.2.1 对话内记忆工具
 
@@ -476,13 +476,13 @@ v2 状态查询同时覆盖尚未建立轮次的派发收据。运行中返回 a
 
 历史投影不受前端 500 条驻留或旧 32 轮限制。先按身份分页校验来源，再只读取未覆盖的合格正文；正文达到 16,384 轮 / 32 MiB、元数据超过 262,144 条或扫描超过 30 秒保护返回 `413 CONTEXT_SCAN_LIMIT`，单轮步骤超读取范围为 `CONTEXT_HISTORY_SCAN_LIMIT`；不把未读部分当作空历史继续发送。
 
-通用摘要保留 `goal / constraints / decisions / completed / pending / unknown / sources / receipts`。摘要请求关闭工具，只使用本轮同一聊天目标，共用停止、时间、并发和输出预算；主输出在摘要结束后重新计算、预检并实际预留。摘要 HTTP 重试独立持有冻结请求与计数，沿用原重试配置，不进入主回答重试循环。一次准备的摘要总时长最多 120 秒、单请求最多 60 秒，并为最终回答保留输出及 5–60 秒时间，实际仍取整轮剩余额度内的值。
+续接摘要是一段不做结构校验的 Markdown 正文，小节为「目标 / 约束与偏好 / 进展 / 关键决定 / 下一步 / 关键上下文」，结构只由提示词约束。摘要请求关闭工具，只使用本轮同一聊天目标，共用停止、时间、并发和输出预算；主输出在摘要结束后重新计算、预检并实际预留。摘要 HTTP 重试独立持有冻结请求与计数，沿用原重试配置，不进入主回答重试循环。一次准备的摘要总时长最多 120 秒、单请求最多 60 秒，并为最终回答保留输出及 5–60 秒时间，实际仍取整轮剩余额度内的值。
 
-大来源组按角色、消息序号、偏移与总长度完整有序分片，所有必要片段成功后才加入覆盖；窗口超限时缩小摘要批次，分片从未完成的位置重试，最多 3 次按约 2/3 减量。每段校验终态、全部字段、来源以及模型 receipts 为空；完整写回执由程序独立提取、保存和校验，最终视图满足预算、来源仍有效且未停止时原子发布。原始消息与附件不因压缩删除。
+大来源组按角色、消息序号、偏移与总长度完整有序分片，所有必要片段成功后才加入覆盖；窗口超限时缩小摘要批次，分片从未完成的位置重试，最多 3 次按约 2/3 减量。每段只检查终态、截断、工具调用和正文是否为空（`CONTEXT_SUMMARY_INVALID` 即摘要正文为空，同源重做一次）；来源覆盖按实际送入摘要的来源建立，完整写回执由程序独立提取、保存和校验，摘要里的自述不成为覆盖或回执。最终视图满足预算、来源仍有效且未停止时原子发布。原始消息与附件不因压缩删除。
 
-主请求收到明确窗口拒绝且没有正文、思考或工具调用输出时，自动压缩开启才允许在同一轮最多两次收紧输入目标至上次估算的 75%，重新准备后发送；已成功工具结果继续保留，已有输出或未确认插话不走该恢复。普通网络重试仍使用冻结正文。摘要 length / max_tokens 截断时重做一次完整来源，持续截断再减小来源组或完整分片；所有请求仍受窗口、时间、输出和每次准备 32 次调用限制。
+主请求收到明确窗口拒绝且没有正文、思考或工具调用输出时，自动压缩开启才允许在同一轮最多两次收紧输入目标至上次估算的 75%，重新准备后发送；已成功工具结果继续保留，已有输出或未确认插话不走该恢复。普通网络重试仍使用冻结正文。摘要 length / max_tokens 截断时重做一次完整来源，持续截断再减小来源组或完整分片；截断的响应带思考内容时，重做及同次准备的后续摘要可用两倍输出上限（不超过模型输出设置）。摘要请求要求关闭思考，模型声明过思考等级时 Chat Completions 改发最低一档。所有请求仍受窗口、时间、输出和每次准备 32 次调用限制。
 
-检查点 continuation-v2 / payload schema 2 的 retained 保存完整回执及规则命中的关键用户原话。模型仅见操作计数和最近八条回执，摘要 receipts 为空数组；完整来源覆盖与用户原话不依赖模型照抄。来源改动共同失效，旧 continuation-v1 从原历史重建。受保护原话超过上限返回 CONTEXT_EVIDENCE_TOO_LARGE，不截句或静默丢弃；规则保护不等于语义无损。
+检查点 continuation-v3 / payload schema 3 的 summary 是摘要正文，retained 保存完整回执及规则命中的关键用户原话。模型见到的续接内容是「摘要正文 + 操作计数和最近八条回执」；完整来源覆盖与用户原话不依赖模型照抄。来源改动共同失效；continuation-v2 的结构化摘要载入时渲染成正文继续使用，下一次压缩写成 v3，旧 continuation-v1 从原历史重建。受保护原话超过上限返回 CONTEXT_EVIDENCE_TOO_LARGE，不截句或静默丢弃；规则保护不等于语义无损。
 
 后续可选压缩失败时，可以发布已经完整生成且满足硬预算的有效候选，内部记录 `CONTEXT_COMPACTION_TARGET_NOT_REACHED` 后继续回答；未完成来源不加入覆盖。没有可用候选时，只有完整原视图仍合法且可容纳才允许回退，否则明确拒绝外发。合法回退清除过时摘要 recovery，硬失败保留具体错误；停止、来源冲突和存储异常不能发布候选。
 
