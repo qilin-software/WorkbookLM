@@ -65,7 +65,7 @@ export const SHORTCUT_ACTIONS: ShortcutActionMeta[] = [
   { id: 'toggleTheme', scope: 'global', label: '切换深浅主题', description: '明暗主题一键互换。', defaults: [] },
   { id: 'openSettings', scope: 'global', label: '打开设置', description: '直达设置页。', defaults: [] },
   { id: 'quizSubmit', scope: 'quiz', phase: 'answering', label: '提交答案', description: '作答中生效。', defaults: ['Enter', 'Ctrl+S'] },
-  { id: 'quizNext', scope: 'quiz', phase: 'reviewing', label: '下一题', description: '看完解析后生效。', defaults: ['Enter', 'ArrowRight', 'PageDown', 'N'] },
+  { id: 'quizNext', scope: 'quiz', phase: 'reviewing', label: '下一题', description: '切换下一题（Enter 在提交后生效）。', defaults: ['Enter', 'ArrowRight', 'PageDown', 'N'] },
   { id: 'quizPrev', scope: 'quiz', label: '上一题', description: '', defaults: ['ArrowLeft', 'PageUp', 'P'] },
   { id: 'kcSearch', scope: 'knowledgeCard', label: '搜索大纲与正文', description: '', defaults: ['Ctrl+F'] },
   { id: 'kcToggleOutline', scope: 'knowledgeCard', label: '折叠 / 展开大纲', description: '搜索框打开时不生效。', defaults: ['T'] },
