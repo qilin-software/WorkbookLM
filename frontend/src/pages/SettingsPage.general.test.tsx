@@ -236,4 +236,16 @@ describe('SettingsPage 常规分区', () => {
     expect(chipsIn(sendRow)).toEqual(['Enter', 'Ctrl', 'Enter']);
     expect(useUiStore.getState().shortcutConfig.aiSend).toEqual(['Enter', 'Ctrl+Enter']);
   });
+
+  it('SET-12: allows customizing Escape after removing it from 退出全屏', () => {
+    renderPage();
+    const exitRow = shortcutRow('退出全屏');
+    expect(chipsIn(exitRow)).toEqual(['Esc']);
+    fireEvent.click(within(exitRow).getByRole('button', { name: '移除 Esc' }));
+    expect(useUiStore.getState().shortcutConfig.kcExit).toEqual([]);
+    fireEvent.click(addButton(exitRow));
+    press('Escape');
+    expect(chipsIn(exitRow)).toEqual(['Esc']);
+    expect(useUiStore.getState().shortcutConfig.kcExit).toEqual(['Escape']);
+  });
 });

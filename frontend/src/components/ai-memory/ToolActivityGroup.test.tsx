@@ -99,12 +99,12 @@ describe('工具活动折叠和真实结果', () => {
   });
 
   it('会话工具展示真实进度和分页，不沿用记忆结果文案', () => {
-    const view = render(<ToolActivityGroup activities={[{ ...started, toolName: 'list_sessions' }]} active phase="tools" />);
-    expect(screen.getByRole('button', { name: /正在查找历史会话/ })).toBeVisible();
+    const view = render(<ToolActivityGroup activities={[{ ...started, toolName: 'list_sessions' }]} active />);
+    expect(screen.getByRole('status')).toHaveTextContent('正在查找历史会话…');
     const listed = { ...ended, toolName: 'list_sessions' as const, incomplete: true };
     const reading = { ...started, sequence: 2, toolName: 'read_session' as const };
-    view.rerender(<ToolActivityGroup activities={[listed, reading]} active phase="tools" />);
-    expect(screen.getByRole('button', { name: /正在读取会话/ })).toBeVisible();
+    view.rerender(<ToolActivityGroup activities={[listed, reading]} active />);
+    expect(screen.getByRole('status')).toHaveTextContent('正在读取会话…');
     expect(screen.getAllByText('本次找到 2 个会话（分批结果）')[0]).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: /查找历史会话 本次找到/ }));
     expect(screen.getAllByText('当前本地数据中的会话')[0]).toBeVisible();
@@ -121,28 +121,44 @@ describe('工具活动折叠和真实结果', () => {
     expect(mergeToolActivities([], rows)).toHaveLength(100);
     expect(toolResultText(readToolActivities(rows)[99])).toBe('已返回 20 条');
   });
-  it('执行时展开，正常完成自动收起；历史默认收起', () => {
-    const view = render(<ToolActivityGroup activities={[started]} active phase="tools" />);
-    expect(screen.getByRole('button', { name: /正在检索记忆/ })).toHaveAttribute('aria-expanded', 'true');
-    view.rerender(<ToolActivityGroup activities={[ended]} active phase="answer" />);
-    expect(screen.getByText('正在生成回答…')).toBeVisible();
+  it('生成中逐行平铺并显示实时状态，正常完成收成一行摘要；历史默认收起', () => {
+    const view = render(<ToolActivityGroup activities={[started]} active />);
+    expect(screen.getByRole('button', { name: /检索记忆 执行中/ })).toBeVisible();
+    expect(screen.getByRole('status')).toHaveTextContent('正在检索记忆…');
+    expect(document.querySelector('.ai-tool-heading')).toBeNull();
+    view.rerender(<ToolActivityGroup activities={[ended]} active />);
+    expect(screen.getByRole('status')).toHaveTextContent('正在等待模型响应…');
+    view.rerender(<ToolActivityGroup activities={[ended]} active answering />);
+    expect(screen.queryByRole('status')).toBeNull();
     expect(document.querySelector('.is-running')).toBeNull();
+    expect(screen.getByRole('button', { name: /检索记忆 已返回 2 条/ })).toBeVisible();
     view.rerender(<ToolActivityGroup activities={[ended]} />);
-    expect(screen.getByRole('button', { name: /已检索记忆/ })).toHaveAttribute('aria-expanded', 'false');
+    const summary = screen.getByRole('button', { name: /已检索记忆.*1 次工具调用 · 0\.6 秒/ });
+    expect(summary).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('button', { name: /检索记忆 已返回 2 条/, hidden: true })).not.toBeVisible();
   });
   it('手动收起优先于后续错误，展开详情优先于自动收起', () => {
     const onDisclosure = vi.fn();
     const view = render(<ToolActivityGroup activities={[started]} active onDisclosure={onDisclosure} />);
-    fireEvent.click(screen.getByRole('button', { name: /正在检索记忆/ }));
     view.rerender(<ToolActivityGroup activities={settleToolActivities([started])} onDisclosure={onDisclosure} />);
     const group = screen.getByRole('button', { name: /部分执行结果未确认/ });
+    expect(group).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(group);
+    view.rerender(<ToolActivityGroup activities={settleToolActivities([started, { ...started, sequence: 2 }])} onDisclosure={onDisclosure} />);
     expect(group).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(group);
-    fireEvent.click(screen.getByRole('button', { name: /检索记忆 执行结果未确认/ }));
+    fireEvent.click(screen.getAllByRole('button', { name: /检索记忆 执行结果未确认/ })[0]);
     view.rerender(<ToolActivityGroup activities={[ended]} onDisclosure={onDisclosure} />);
     expect(screen.getByRole('button', { name: /已检索记忆/ })).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByText('search_memories')).toBeVisible();
     expect(onDisclosure).toHaveBeenCalledTimes(3);
+  });
+  it('生成中展开的工具详情在结束后保持可见', () => {
+    const view = render(<ToolActivityGroup activities={[ended]} active answering />);
+    fireEvent.click(screen.getByRole('button', { name: /检索记忆 已返回 2 条/ }));
+    view.rerender(<ToolActivityGroup activities={[ended]} />);
+    expect(screen.getByRole('button', { name: /已检索记忆/ })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('search_memories')).toBeVisible();
   });
   it('中断仅将未确认行收口，已写入数量保留，空结果不显示警告', () => {
     const write = { ...ended, toolName: 'create_memory' as const, outcome: 'CREATED', count: 1 };
@@ -163,28 +179,105 @@ describe('工具活动折叠和真实结果', () => {
     expect(JSON.stringify(read)).not.toContain('private');
     expect(readToolActivities(null)).toEqual([]);
   });
-  it('过程步骤按锚点插在工具行之前，思考默认收起，结束后整组自动折叠', () => {
+  it('思考、说明与工具按发生顺序各占一行，收起时只显示一行预览，结束后收成摘要', () => {
     const second = { ...ended, sequence: 2, toolName: 'read_notebook' as const, count: 1 };
     const segments = [
-      { anchor: 0, reasoning: '先确认目标', text: '我先查一下记忆。', truncated: false },
+      { anchor: 0, reasoning: '先确认目标\n再决定查什么', text: '我先查一下记忆。', truncated: false },
       { anchor: 1, reasoning: '', text: '再读一下笔记。', truncated: false },
       { anchor: 2, reasoning: '', text: '工具已停止后的说明。', truncated: true }
     ];
-    const view = render(<ToolActivityGroup activities={[ended, second]} segments={segments} active
+    const view = render(<ToolActivityGroup activities={[ended, second]} segments={segments} active answering
       renderText={(value) => <em>{value}</em>} />);
-    const items = [...document.querySelectorAll('.ai-tool-list > li')];
-    expect(items.map((item) => item.className)).toEqual(
-      ['ai-tool-segment', 'ai-tool-row', 'ai-tool-segment', 'ai-tool-row', 'ai-tool-segment']);
-    expect(items[0]).toHaveTextContent('我先查一下记忆。');
-    expect(items[2]).toHaveTextContent('再读一下笔记。');
-    expect(items[4]).toHaveTextContent('（过程文本过长，后续未保存）');
-    expect(items[0].querySelector('em')).toHaveTextContent('我先查一下记忆。');
-    expect(items[0].querySelector('details')).not.toHaveAttribute('open');
-    expect(screen.getByText('先确认目标')).toBeInTheDocument();
-    expect(items[2].querySelector('details')).toBeNull();
-    expect(screen.getByRole('button', { name: /已检索记忆/ })).toHaveAttribute('aria-expanded', 'true');
-    view.rerender(<ToolActivityGroup activities={[ended, second]} segments={segments} />);
-    expect(screen.getByRole('button', { name: /已检索记忆/ })).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.getByText('我先查一下记忆。')).not.toBeVisible();
+    const items = (): Element[] => [...document.querySelectorAll('.ai-tool-list > li')];
+    expect(items().map((item) => item.className)).toEqual(['ai-step is-thought', 'ai-step is-note', 'ai-tool-row',
+      'ai-step is-note', 'ai-tool-row', 'ai-step is-note', 'ai-step-note']);
+    expect(document.querySelector('.ai-tool-list')).toHaveClass('is-flat');
+    const thought = screen.getByRole('button', { name: '思考 先确认目标' });
+    expect(thought).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText(/再决定查什么/)).toBeNull();
+    fireEvent.click(thought);
+    expect(thought).toHaveAttribute('aria-expanded', 'true');
+    expect(items()[0].querySelector('.ai-step-body')).toHaveTextContent('先确认目标 再决定查什么');
+    const note = screen.getByRole('button', { name: '说明 我先查一下记忆。' });
+    fireEvent.click(note);
+    expect(items()[1].querySelector('.ai-step-body em')).toHaveTextContent('我先查一下记忆。');
+    expect(items()[6]).toHaveTextContent('（过程文本过长，后续未保存）');
+    fireEvent.click(thought);
+    fireEvent.click(note);
+    view.rerender(<ToolActivityGroup activities={[ended, second]} segments={segments} reasoning="最后再想一下" />);
+    const summary = screen.getByRole('button', { name: /已读取学习资料 · 已检索记忆.*思考 2 次 · 2 次工具调用/ });
+    expect(summary).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(summary);
+    expect(summary).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('button', { name: '说明 再读一下笔记。', hidden: true })).not.toBeVisible();
+    expect(document.querySelector('.ai-tool-list')).not.toHaveClass('is-flat');
+  });
+  it('正在输出的思考自动展开并跟随到最新，回答开始后收成一行', () => {
+    const scrollHeight = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(900);
+    const view = render(<ToolActivityGroup activities={[]} active reasoning="第一步" />);
+    const body = document.querySelector<HTMLElement>('.ai-step-body.is-live')!;
+    expect(body).toHaveTextContent('第一步');
+    expect(body.scrollTop).toBe(900);
+    expect(screen.getByRole('status')).toHaveTextContent('正在思考…');
+    expect(screen.getByRole('button', { name: '思考' })).toHaveAttribute('aria-expanded', 'true');
+    // 用户在框内上滑后不再被拉回底部
+    body.scrollTop = 100;
+    fireEvent.scroll(body);
+    scrollHeight.mockReturnValue(1200);
+    view.rerender(<ToolActivityGroup activities={[]} active reasoning="第一步，第二步" />);
+    expect(body.scrollTop).toBe(100);
+    scrollHeight.mockRestore();
+    view.rerender(<ToolActivityGroup activities={[]} active reasoning="第一步，第二步" answering />);
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.getByRole('button', { name: '思考 第一步，第二步' })).toHaveAttribute('aria-expanded', 'false');
+    expect(document.querySelector('.ai-step-body')).toBeNull();
+  });
+  it('只有一段思考时结束后直接显示「已思考」一行，不套摘要', () => {
+    render(<ToolActivityGroup activities={[]} reasoning="先在草稿里想了几步" />);
+    expect(document.querySelector('.ai-tool-heading')).toBeNull();
+    const row = screen.getByRole('button', { name: '已思考 先在草稿里想了几步' });
+    expect(row).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(row);
+    expect(document.querySelector('.ai-step-body')).toHaveTextContent('先在草稿里想了几步');
+    expect(document.querySelector('.ai-step-body')).not.toHaveClass('is-live');
+  });
+  it('尚无输出时显示等待状态；另有压缩或重连提示时不重复显示，结束后什么都不留', () => {
+    const view = render(<ToolActivityGroup activities={[]} active />);
+    expect(screen.getByRole('status')).toHaveTextContent('正在等待模型响应…');
+    // 步骤刚收进过程、工具行还没到：显示即将调用工具，而不是回到等待模型。
+    const pending = [{ anchor: 0, reasoning: '先查一下', text: '', truncated: false }];
+    view.rerender(<ToolActivityGroup activities={[]} segments={pending} active />);
+    expect(screen.getByRole('status')).toHaveTextContent('正在调用工具…');
+    view.rerender(<ToolActivityGroup activities={[started]} segments={pending} active />);
+    expect(screen.getByRole('status')).toHaveTextContent('正在检索记忆…');
+    view.rerender(<ToolActivityGroup activities={[ended]} segments={pending} active />);
+    expect(screen.getByRole('status')).toHaveTextContent('正在等待模型响应…');
+    view.rerender(<ToolActivityGroup activities={[]} active />);
+    view.rerender(<ToolActivityGroup activities={[]} active showStatus={false} />);
+    expect(document.querySelector('.ai-tool-activity')).toBeNull();
+    view.rerender(<ToolActivityGroup activities={[]} />);
+    expect(document.querySelector('.ai-tool-activity')).toBeNull();
+  });
+  it('压缩标识留在压缩发生的位置：之后的步骤排在它下面，没成功的压缩不留标识', () => {
+    const second = { ...ended, sequence: 2, toolName: 'read_notebook' as const, count: 1 };
+    const segments = [{ anchor: 0, reasoning: '', text: '先查一下记忆。', truncated: false }];
+    const items = (): Element[] => [...document.querySelectorAll('.ai-tool-list > li')];
+    const view = render(<ToolActivityGroup activities={[ended, second]} segments={segments} active answering
+      compactions={[{ tools: 1, segments: 1, completed: true }, { tools: 2, segments: 1 }]} compacting />);
+    expect(items().map((item) => item.className)).toEqual(['ai-step is-note', 'ai-tool-row', 'ai-step is-compaction',
+      'ai-tool-row', 'ai-step is-compaction']);
+    expect(items()[2]).toHaveTextContent('上下文已自动压缩');
+    expect(items()[4]).toHaveTextContent('正在压缩上下文…');
+    // 结束后第二次压缩没成功：不留标识；第一次仍留在原位，历史里默认展开。
+    view.rerender(<ToolActivityGroup activities={[ended, second]} segments={segments}
+      compactions={[{ tools: 1, segments: 1, completed: true }, { tools: 2, segments: 1 }]} />);
+    expect(items().map((item) => item.className)).toEqual(['ai-step is-note', 'ai-tool-row', 'ai-step is-compaction', 'ai-tool-row']);
+    expect(screen.getByRole('button', { name: /2 次工具调用/ })).toHaveAttribute('aria-expanded', 'true');
+    // 压缩发生在任何步骤之前：标识排在这一轮内容的最前面。
+    view.rerender(<ToolActivityGroup activities={[ended]} compactions={[{ tools: 0, segments: 0, completed: true }]} />);
+    expect(items().map((item) => item.className)).toEqual(['ai-step is-compaction', 'ai-tool-row']);
+    // 既没成功也不在进行的压缩不留标识。
+    view.rerender(<ToolActivityGroup activities={[ended]} compactions={[{ tools: 0, segments: 0 }]} />);
+    expect(document.querySelector('.ai-step.is-compaction')).toBeNull();
   });
 });

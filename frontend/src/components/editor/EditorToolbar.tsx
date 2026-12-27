@@ -1,6 +1,9 @@
 import { forwardRef, useRef, useState, type ReactNode } from 'react';
 import { useEditorState, type Editor } from '@tiptap/react';
 import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
   Bold,
   ChevronDown,
   Code,
@@ -28,6 +31,7 @@ import {
 import { MenuPopover, type MenuSection } from './MenuPopover';
 import { BLOCK_KIND_LABEL, BLOCK_KIND_OPTIONS, INSERT_COMMANDS, type CommandContext } from './commandCatalog';
 import { currentBlockKind, turnInto, type BlockKind, type NotebookKeymapStorage } from './blockCommands';
+import { activeTextAlign, canSetTextAlign } from './textAlign';
 import { describeAccelerators } from '../../lib/shortcuts';
 import { useUiStore } from '../../stores/uiStore';
 
@@ -154,6 +158,8 @@ export function EditorToolbar({
       bulletList: current.isActive('bulletList'),
       orderedList: current.isActive('orderedList'),
       taskList: current.isActive('taskList'),
+      textAlign: activeTextAlign(current),
+      canAlign: canSetTextAlign(current),
       inTable: current.isActive('table')
     })
   });
@@ -204,6 +210,12 @@ export function EditorToolbar({
           <ToolbarButton label="无序列表" icon={<List size={16} />} active={state.bulletList} toggle shortcut="Ctrl+Shift+8" onClick={() => toggleList('bulletList')} />
           <ToolbarButton label="有序列表" icon={<ListOrdered size={16} />} active={state.orderedList} toggle shortcut="Ctrl+Shift+7" onClick={() => toggleList('orderedList')} />
           <ToolbarButton label="待办清单" icon={<ListTodo size={16} />} active={state.taskList} toggle shortcut="Ctrl+Shift+9" onClick={() => toggleList('taskList')} />
+        </CommandGroup>
+        <Separator />
+        <CommandGroup label="对齐">
+          <ToolbarButton label="左对齐" icon={<AlignLeft size={16} />} active={state.canAlign && state.textAlign === 'left'} toggle disabled={!state.canAlign} shortcut="Ctrl+Shift+L" onClick={() => chain().setTextAlign('left').run()} />
+          <ToolbarButton label="居中" icon={<AlignCenter size={16} />} active={state.canAlign && state.textAlign === 'center'} toggle disabled={!state.canAlign} shortcut="Ctrl+Shift+E" onClick={() => chain().setTextAlign('center').run()} />
+          <ToolbarButton label="右对齐" icon={<AlignRight size={16} />} active={state.canAlign && state.textAlign === 'right'} toggle disabled={!state.canAlign} shortcut="Ctrl+Shift+R" onClick={() => chain().setTextAlign('right').run()} />
         </CommandGroup>
         <Separator />
         <CommandGroup label="文字格式">

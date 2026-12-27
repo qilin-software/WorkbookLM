@@ -47,10 +47,19 @@ export interface UsageSnapshot {
   cacheWriteTokens?: number | null;
 }
 
+/** 一次压缩在本轮过程时间线上的锚点：压缩开始时已有的工具行数与过程步骤段数。 */
+export interface CompactionMark {
+  tools: number;
+  segments: number;
+  completed?: boolean;
+}
+
 export interface ContextCompaction {
   running: boolean;
   /** Proven checkpoint publication; ending a running indicator alone does not imply success. */
   completed?: boolean;
+  /** 每次压缩的锚点：标识留在压缩发生的位置，之后产出的步骤排在它下面。 */
+  marks?: CompactionMark[];
 }
 
 export interface ChatFailure {
@@ -168,10 +177,22 @@ function resultView(payload: Record<string, unknown> | null): ChatResultView {
     const recovery = readRecovery(payload.recovery);
     if (recovery !== undefined) view.recovery = recovery;
     const compaction = asRecord(payload.contextCompaction);
-    if (typeof compaction?.running === 'boolean') view.contextCompaction = {
-      running: compaction.running,
-      ...(typeof compaction.completed === 'boolean' ? { completed: compaction.completed } : {})
-    };
+    if (typeof compaction?.running === 'boolean') {
+      const marks = Array.isArray(compaction.marks)
+        ? compaction.marks.map((mark) => asRecord(mark))
+          .filter((mark): mark is Record<string, unknown> => typeof mark?.tools === 'number' && typeof mark.segments === 'number')
+          .map((mark) => ({
+            tools: mark.tools as number,
+            segments: mark.segments as number,
+            ...(typeof mark.completed === 'boolean' ? { completed: mark.completed } : {})
+          }))
+        : undefined;
+      view.contextCompaction = {
+        running: compaction.running,
+        ...(typeof compaction.completed === 'boolean' ? { completed: compaction.completed } : {}),
+        ...(marks ? { marks } : {})
+      };
+    }
   }
   return view as ChatResultView;
 }

@@ -1886,11 +1886,12 @@ public class AiService {
     }
 
     private static void emitCompaction(TurnCall call, boolean running) {
-        call.lease().handle().contextCompacting(running);
+        var handle = call.lease().handle();
+        if (running) handle.contextCompactionStarted(); else handle.contextCompacting(false);
         if (call.activitySender() == null) return;
         try { call.activitySender().accept(Map.of("sessionId", call.lease().sessionId(), "requestId", call.lease().requestId(),
-                "phase", running ? "compacting" : "answer", "contextCompaction", call.lease().handle().contextCompaction())); }
-        catch (RuntimeException error) { call.lease().handle().requestCancel(); throw error; }
+                "phase", running ? "compacting" : "answer", "contextCompaction", handle.contextCompaction())); }
+        catch (RuntimeException error) { handle.requestCancel(); throw error; }
     }
 
     /** Extra native-model retrieval requests use the accepted model and the same stage/time/output/usage ledger. */

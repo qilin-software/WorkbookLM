@@ -245,8 +245,7 @@ export interface ChatMessage {
   roundNumber?: number;
   supplements?: import('./chatQueue').ChatSupplement[];
   toolActivities?: import('./toolActivity').ToolActivity[];
-  toolPhase?: import('./toolActivity').ToolPhase;
-  /** 已结束步骤的思考与过渡正文，展示在折叠的过程里。 */
+  /** 已结束步骤的思考与过渡说明，展示在回答过程的时间线里。 */
   processSegments?: import('./processSegment').ProcessSegment[];
   id?: number;
   role: 'user' | 'assistant' | 'system';
