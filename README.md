@@ -1,13 +1,13 @@
 # Drill Notebook（面向开发者）
 
-**当前开发版本 v0.8.3（`test` 分支），已完成上下文管理与压缩（continuation-v3）、实时流式与过程时间线（F03）、缓存用量口径（F04），并合入原定 v0.9 的 6 项急迫修复（PR #82，「优化 AI 兜底」有意延后）**：统一加密工具步骤、模型窗口预算、最终请求预检与不做结构校验的续接摘要正文（自动压缩默认 80% 触发、目标约 60%）；主窗口支持 `600×480` 半屏缩放、刷题题号与答错持久标红/下一题交互修复、Esc 快捷键按作用域可录制、常规练习进度持久化与恢复、笔记本段落/标题/图片对齐。范围见[当前功能清单](docs/state/v0.8.3-features.md)，机制见[上下文管理规格](docs/work/ai-context-management/spec.md)与[实时流式规格](docs/work/ai-live-stream/spec.md)。v0.8.2 的清单、施工文档和草图已[归档](docs/archive/v0.8.2/README.md)，已验证能力与边界保留，[发行说明](docs/release/v0.8.2-release-notes.md)继续原位维护。**v1.0 之前的所有版本均为不保证稳定性的预发行版。**
+**当前预发行准备版本 v0.8.3（`test` 分支，插队于原定 `v0.9` 之前），已包含上下文管理与压缩（continuation-v3）、实时流式与过程时间线（F03）、缓存用量口径（F04），以及原定 v0.9 的 5 项急迫修复（PR #82，「优化 AI 兜底」有意延后）**：统一加密工具步骤、模型窗口预算、最终请求预检与不做结构校验的续接摘要正文（自动压缩默认 80% 触发、目标约 60%）；主窗口支持 `600×480` 半屏缩放、刷题题号与答错持久标红/下一题交互修复、Esc 快捷键按作用域可录制、常规练习进度持久化与恢复、笔记本段落/标题/图片对齐。范围见[当前功能清单](docs/state/v0.8.3-features.md)，机制见[上下文管理规格](docs/work/ai-context-management/spec.md)与[实时流式规格](docs/work/ai-live-stream/spec.md)，发行准备见[v0.8.3 预发行说明](docs/release/v0.8.3-release-notes.md)（发行配置已设为 `v0.8.3` 预发行，待打标签发布）。v0.8.2 的清单、施工文档和草图已[归档](docs/archive/v0.8.2/README.md)，已验证能力与边界保留，[v0.8.2 发行说明](docs/release/v0.8.2-release-notes.md)继续原位维护。**v1.0 之前的所有版本均为不保证稳定性的预发行版。**
 
 | 项 | 说明 |
 |---|---|
 | 平台 | Windows 优先，**绿色便携**（数据默认不写系统目录） |
 | 架构 | Electron 壳 + React/TS 渲染进程 + 内嵌 Spring Boot（Java）+ SQLite |
 | 通信 | 后端仅监听 `127.0.0.1`，前端 HTTP 调用本地 API |
-| 版本线索 | `git log`：`v0.3` PDF/导出/高级挑题；`v0.4` 记忆曲线 + 日历 + AI 多会话；`v0.5` AI 总结知识点 + 背知识点重构 + 笔记本混合检索（BM25 + 可选向量 RAG）；`v0.5.1` 会话内短周期记忆曲线（循环背诵全流程重构）+ 题库选题继承 + 会话↔日历联动（顽固项加练、评分最终态、日历实时今天）；`v0.5.2` 界面状态记忆（启动回到上次页面 + 各页选择/切换/筛选持久化）；`v0.5.3` 常规设置完善（主题跟随系统 + AI 悬浮球开关 + 自定义快捷键：全局 + 页面内）；`v0.6` 前端 UI 全面重塑；`v0.6.1` 错题本频率改版 + 会话结束返回初始界面；`v0.6.2` 笔记本编辑器现代化（斜杠命令、块手柄、表格 / 代码高亮 / 页内查找替换、Markdown 粘贴）+ 自动保存跨页串写修复；`v0.6.3` 编辑器稳定性修复；`v0.7.0`（预发行）AI 跨会话记忆、用量/缓存适配、删除与恢复安全；`v0.7.1`（预发行）多供应商/模型、记忆工具活动与全局运行限制；`v0.7.2` 会话标题、四工具、并行运行、人工排队与插话；`v0.7.3` 资料读写 / 删除工具、全局启停、模型容量必填与入口精简；`v0.8.0` 独立 AI 助手窗口与软件内便携更新；`v0.8.1` 失败重连、会话跳转与模型选择持久化；`v0.8.2` 笔记混合检索接入资料工具、联网搜索、原地重试与上下文统计；`v0.8.3`（当前开发）统一上下文管理与自动压缩（continuation-v3）、实时流式时间线与缓存口径 + `test` 近期急迫修复（PR #82） |
+| 版本线索 | `git log`：`v0.3` PDF/导出/高级挑题；`v0.4` 记忆曲线 + 日历 + AI 多会话；`v0.5` AI 总结知识点 + 背知识点重构 + 笔记本混合检索（BM25 + 可选向量 RAG）；`v0.5.1` 会话内短周期记忆曲线（循环背诵全流程重构）+ 题库选题继承 + 会话↔日历联动（顽固项加练、评分最终态、日历实时今天）；`v0.5.2` 界面状态记忆（启动回到上次页面 + 各页选择/切换/筛选持久化）；`v0.5.3` 常规设置完善（主题跟随系统 + AI 悬浮球开关 + 自定义快捷键：全局 + 页面内）；`v0.6` 前端 UI 全面重塑；`v0.6.1` 错题本频率改版 + 会话结束返回初始界面；`v0.6.2` 笔记本编辑器现代化（斜杠命令、块手柄、表格 / 代码高亮 / 页内查找替换、Markdown 粘贴）+ 自动保存跨页串写修复；`v0.6.3` 编辑器稳定性修复；`v0.7.0`（预发行）AI 跨会话记忆、用量/缓存适配、删除与恢复安全；`v0.7.1`（预发行）多供应商/模型、记忆工具活动与全局运行限制；`v0.7.2` 会话标题、四工具、并行运行、人工排队与插话；`v0.7.3` 资料读写 / 删除工具、全局启停、模型容量必填与入口精简；`v0.8.0` 独立 AI 助手窗口与软件内便携更新；`v0.8.1` 失败重连、会话跳转与模型选择持久化；`v0.8.2` 笔记混合检索接入资料工具、联网搜索、原地重试与上下文统计；`v0.8.3`（预发行准备，插队于 `v0.9` 之前）统一上下文管理与自动压缩（continuation-v3）、实时流式时间线、缓存口径与 5 项急迫修复（PR #82） |
 
 ---
 
@@ -259,9 +259,9 @@
 | **配置与进度** | 设置 → AI 对话 → 运行限制 → 上下文管理；原回复时间线按锚点显示压缩进度，现有停止入口有效 |
 | **占用与计费** | 压缩只改变后续发送视图，辅助请求进入会话累计；圆环仍为最后实际主请求及该次输出 / 模型窗口 |
 | **存储与兼容** | schema 22 的步骤 / 检查点 / 租约使用便携数据库和聊天加密，续接独立于长期记忆 |
-| **`test` 近期急迫修复（PR #82）** | 主窗口最小尺寸下调至 `600×480`（`<= 820px` 半屏响应）；刷题题号面板防溢出、按 `entryId` 持久答错标红、判断题样式与 `1`/`2` 键、底部「下一题」按钮与未提交切题快捷键；`ShortcutRecorder` 支持按作用域录制 `Esc`；常规刷题 / 背题 / 背知识点进行中进度保留与恢复（`practiceProgress.ts`）；笔记本段落 / 标题 / 预览态图片左中右对齐（`Ctrl+Shift+L/E/R`）。「优化 AI 兜底」有意延后 |
+| **纳入本版的 5 项急迫修复（PR #82）** | 主窗口最小尺寸下调至 `600×480`（`<= 820px` 半屏响应）；刷题题号面板防溢出、按 `entryId` 持久答错标红、判断题样式与 `1`/`2` 键、底部「下一题」按钮与未提交切题快捷键；`ShortcutRecorder` 支持按作用域录制 `Esc`；常规刷题 / 背题 / 背知识点进行中进度保留与恢复（`practiceProgress.ts`）；笔记本段落 / 标题 / 预览态图片左中右对齐（`Ctrl+Shift+L/E/R`）。「优化 AI 兜底」有意延后 |
 
-机制与实现见[上下文管理规格](docs/work/ai-context-management/spec.md)、[实现说明](docs/work/ai-context-management/implementation.md)、[实时流式规格](docs/work/ai-live-stream/spec.md)及[本版清单](docs/state/v0.8.3-features.md)，验证结果见[上下文验证记录](docs/work/ai-context-management/qa.md)、[实时流式计划](docs/work/ai-live-stream/plan.md)与 [QA 模块三十七](docs/test/QA_CHECKLIST.md#模块三十七半屏适配刷题快捷键修复练习进度恢复与编辑器对齐pr-822026-12-27)。发布配置继续保持 v0.8.2；真实供应商摘要质量、缓存和 Electron 实机观感另行验收。
+机制与实现见[上下文管理规格](docs/work/ai-context-management/spec.md)、[实现说明](docs/work/ai-context-management/implementation.md)、[实时流式规格](docs/work/ai-live-stream/spec.md)及[本版清单](docs/state/v0.8.3-features.md)，验证结果见[上下文验证记录](docs/work/ai-context-management/qa.md)、[实时流式计划](docs/work/ai-live-stream/plan.md)与 [QA 模块三十七](docs/test/QA_CHECKLIST.md#模块三十七半屏适配刷题快捷键修复练习进度恢复与编辑器对齐pr-822026-12-27)。发布配置与[预发行说明](docs/release/v0.8.3-release-notes.md)已更新至 v0.8.3 预发行（待打标签发布）；真实供应商摘要质量、缓存和 Electron 实机观感另行验收。
 
 ### 1.20 明确后置（未作为当前目标）
 
@@ -508,11 +508,11 @@ python scripts/seed-test-bank.py  # 造题种子（v0.5+）
 公开发行包在 GitHub Actions 构建；前后端全量测试在本地完成，云端保留发布配置检查、类型检查、编译、打包与产物校验。发布者按 [测试规范](docs/test/TESTING_GUIDELINES.md) 确认待发布提交已通过本地验证；软件内更新专项可在工作区 `temp/` 使用隔离验证产物，本地不执行发布。
 
 1. 更新对应的 `docs/release/<版本>-release-notes.md`，完成测试并提交、推送准备发布的代码。
-2. 在该提交上创建并推送标签：`git tag v0.8.2`，随后 `git push <remote> v0.8.2`（本工作区远程名为 `github`，按实际仓库替换 `<remote>`）。
-3. `release-portable.yml` 校验版本与发布说明，使用 `npm ci` 安装依赖；先编译 Electron 与发布元数据模块，再运行发布配置回归，随后构建前端、Rust 更新助手、后端 JAR 与内嵌 JRE，生成 `Drill-Notebook-0.8.2-win-x64-portable.zip` 和对应 `.zip.sha256`。ZIP 内含程序文件清单；云端不重复执行前后端业务全量测试，后端使用 `-DskipTests package`。
-4. 标签推送自动创建 **Pre-release**，不标记为 Latest，正文载入本版发布说明并附自动生成的提交说明。手动触发默认 `v0.8.2`，默认仅上传构建产物，勾选 `publish_release` 才发布。v1.0 之前全部为预发行版，不保证稳定性；正式发行渠道届时另行确认。
+2. 在该提交上创建并推送标签：`git tag v0.8.3`，随后 `git push <remote> v0.8.3`（本工作区远程名为 `github`，按实际仓库替换 `<remote>`）。
+3. `release-portable.yml` 校验版本与发布说明，使用 `npm ci` 安装依赖；先编译 Electron 与发布元数据模块，再运行发布配置回归，随后构建前端、Rust 更新助手、后端 JAR 与内嵌 JRE，生成 `Drill-Notebook-0.8.3-win-x64-portable.zip` 和对应 `.zip.sha256`。ZIP 内含程序文件清单；云端不重复执行前后端业务全量测试，后端使用 `-DskipTests package`。
+4. 标签推送自动创建 **Pre-release**，不标记为 Latest，正文载入本版发布说明并附自动生成的提交说明。手动触发默认 `v0.8.3`，默认仅上传构建产物，勾选 `publish_release` 才发布。v1.0 之前全部为预发行版，不保证稳定性；正式发行渠道届时另行确认。
 
-工作流按完整基础版本选择发布说明，`v0.8.2-rc.1` 共用 `v0.8.2-release-notes.md`；说明缺失或空白会在安装依赖前失败。发行版本由标签注入，工程内部 `package.json` 和后端 JAR 的 `0.1.0` 不代表发行版本。升级前备份完整便携目录；schema 21 的迁移与回退边界见 [发布说明](docs/release/v0.8.2-release-notes.md)。
+工作流按完整基础版本选择发布说明，`v0.8.3-rc.1` 共用 `v0.8.3-release-notes.md`；说明缺失或空白会在安装依赖前失败。发行版本由标签注入，工程内部 `package.json` 和后端 JAR 的 `0.1.0` 不代表发行版本。升级前备份完整便携目录；schema 22 的迁移与回退边界见 [发布说明](docs/release/v0.8.3-release-notes.md)。
 
 云端 JAR 构建直接使用 runner 预装的 `mvn`（日志打印版本），不再由 wrapper 下载 Maven 本体；本地全量测试仍保留 `mvnw.cmd`。Java 17、依赖与打包内容不变，Maven 不随软件分发；项目依赖下载仍需要访问 Maven 仓库。
 
@@ -556,6 +556,7 @@ python scripts/seed-test-bank.py  # 造题种子（v0.5+）
 | [docs/work/ai-context-management/qa.md](docs/work/ai-context-management/qa.md) | v0.8.3 上下文管理与压缩的工程回归、构建、便携与真实模型核对记录 |
 | [docs/work/ai-live-stream/spec.md](docs/work/ai-live-stream/spec.md) | v0.8.3 F03 / F04 实时流式、回答过程时间线与缓存用量口径规格 |
 | [docs/work/ai-live-stream/plan.md](docs/work/ai-live-stream/plan.md) | v0.8.3 F03 / F04 执行计划与验证状态 |
+| [docs/release/v0.8.3-release-notes.md](docs/release/v0.8.3-release-notes.md) | v0.8.3 预发行说明、升级与数据迁移（schema 22） |
 | [docs/archive/v0.8.2/README.md](docs/archive/v0.8.2/README.md) | v0.8.2 清单、施工材料、草图及历史验证归档 |
 | [docs/release/v0.8.2-release-notes.md](docs/release/v0.8.2-release-notes.md) | v0.8.2 发行准备说明、升级与验证边界 |
 | [docs/release/v0.8.1-release-notes.md](docs/release/v0.8.1-release-notes.md) | v0.8.1 发行准备说明、升级与验证边界 |
