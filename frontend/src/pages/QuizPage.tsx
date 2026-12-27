@@ -25,14 +25,9 @@ import type { CurveEntry, CurveItemState } from '../lib/sessionCurve';
 import { usePersistSlice } from '../hooks/useViewState';
 import { captureIdSet, putScoped, readIdSet, readPageSlice } from '../lib/viewState';
 import { describeAccelerator, describeAccelerators, resolveShortcutAction } from '../lib/shortcuts';
+import { clearQuizProgress, loadQuizProgress, saveQuizProgress, type AnsweredQuestionState } from '../lib/practiceProgress';
 
 const { Text } = Typography;
-
-interface AnsweredQuestionState {
-  selected: string[];
-  textAnswer: string;
-  result: SubmitResult;
-}
 
 function AddToNoteModal({ question, visible, onClose }: { question?: Question; visible: boolean; onClose: () => void }): JSX.Element {
   const [notebookId, setNotebookId] = useState<number>();
@@ -102,23 +97,30 @@ export function QuizPage({ contextActive = true }: { contextActive?: boolean } =
   const scheduleIdFromQuery = Number(searchParams.get('scheduleId')) || undefined;
   /** Single-resource deep link → CompletePlanButton can target that resource. */
   const planResourceId = questionIds?.length === 1 ? questionIds[0] : undefined;
+  const allowProgressPersistence = !autoStart && !fromQueue && !fromPlanDeepLink && !questionIds?.length;
+  const [initialProgress] = useState(() => (allowProgressPersistence ? loadQuizProgress() : null));
+  const initialEntryAnswer = initialProgress
+    ? initialProgress.answerStates[initialProgress.curveQueue[initialProgress.index]?.entryId]
+    : undefined;
   const cachedPractice = readPageSlice('practice');
-  const [bankId, setBankId] = useState<number | undefined>(initialBank ?? cachedPractice.quizBankId);
+  const [bankId, setBankId] = useState<number | undefined>(initialBank ?? initialProgress?.bankId ?? cachedPractice.quizBankId);
   const questionsQuery = useQuery({ queryKey: ['quiz-questions', bankId], queryFn: () => get<Question[]>(`/api/banks/${bankId}/questions`), enabled: bankId !== undefined && (!questionIds?.length || fromBank) });
-  const [selectedQuestionIds, setSelectedQuestionIds] = useState<number[]>(questionIds ?? []);
+  const [selectedQuestionIds, setSelectedQuestionIds] = useState<number[]>(
+    questionIds ?? (initialProgress?.selectedQuestionIds.length ? initialProgress.selectedQuestionIds : [])
+  );
   /** 已套用记忆勾选的题库；未套用前不写记忆，避免旧选择覆盖。必须是 state，否则套用同值时不会重渲染。 */
-  const [selectionHydratedBank, setSelectionHydratedBank] = useState<number | undefined>(undefined);
-  const [session, setSession] = useState<QuizSession>();
-  const [index, setIndex] = useState(0);
-  const [selected, setSelected] = useState<string[]>([]);
-  const [textAnswer, setTextAnswer] = useState('');
-  const [result, setResult] = useState<SubmitResult>();
+  const [selectionHydratedBank, setSelectionHydratedBank] = useState<number | undefined>(initialProgress?.bankId);
+  const [session, setSession] = useState<QuizSession | undefined>(initialProgress?.session);
+  const [index, setIndex] = useState(initialProgress?.index ?? 0);
+  const [selected, setSelected] = useState<string[]>(initialEntryAnswer?.selected ?? []);
+  const [textAnswer, setTextAnswer] = useState(initialEntryAnswer?.textAnswer ?? '');
+  const [result, setResult] = useState<SubmitResult | undefined>(initialEntryAnswer?.result);
   const [submitting, setSubmitting] = useState(false);
   const [masterPassword, setMasterPassword] = useState('');
   const [noteQuestion, setNoteQuestion] = useState<Question>();
   const [noteVisible, setNoteVisible] = useState(false);
-  const [answeredIds, setAnsweredIds] = useState<number[]>([]);
-  const [answerStates, setAnswerStates] = useState<Record<number, AnsweredQuestionState>>({});
+  /** 按队列条目 entryId 索引作答状态，错题重现时原槽位保留红色错题标记，新重现槽位以未作答状态开始。 */
+  const [answerStates, setAnswerStates] = useState<Record<string, AnsweredQuestionState>>(initialProgress?.answerStates ?? {});
   const [planVisible, setPlanVisible] = useState(false);
   const [planItems, setPlanItems] = useState<Array<{ resourceId: number; title: string }>>([]);
   const [recommendVisible, setRecommendVisible] = useState(false);
@@ -129,9 +131,27 @@ export function QuizPage({ contextActive = true }: { contextActive?: boolean } =
   const recommendShownRef = useRef(false);
   const autoStartedRef = useRef(false);
   // 会话内记忆曲线：答错题延迟重现
-  const [curveQueue, setCurveQueue] = useState<CurveEntry[]>([]);
-  const [curveStates, setCurveStates] = useState<Record<number, CurveItemState>>({});
-  const curveConfigRef = useRef(readSessionCurveConfig());
+  const [curveQueue, setCurveQueue] = useState<CurveEntry[]>(initialProgress?.curveQueue ?? []);
+  const [curveStates, setCurveStates] = useState<Record<number, CurveItemState>>(initialProgress?.curveStates ?? {});
+  const curveConfigRef = useRef(initialProgress?.curveConfig ?? readSessionCurveConfig());
+
+  useEffect(() => {
+    if (initialProgress?.session.sessionId) setSessionId(initialProgress.session.sessionId);
+  }, [initialProgress, setSessionId]);
+
+  useEffect(() => {
+    if (!allowProgressPersistence || !session || !curveQueue.length) return;
+    saveQuizProgress({
+      bankId,
+      selectedQuestionIds,
+      session,
+      curveQueue,
+      curveStates,
+      curveConfig: curveConfigRef.current,
+      index,
+      answerStates
+    });
+  }, [allowProgressPersistence, answerStates, bankId, curveQueue, curveStates, index, selectedQuestionIds, session]);
 
   useEffect(() => {
     if (!bankId && banksQuery.data?.length) setBankId(banksQuery.data[0].id);
@@ -189,21 +209,40 @@ export function QuizPage({ contextActive = true }: { contextActive?: boolean } =
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
-      if (!session || (event.target instanceof HTMLElement && ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(event.target.tagName))) return;
-      const option = question?.options[Number(event.key) - 1];
-      if (option && !result) {
-        event.preventDefault();
-        choose(option.key);
-        return;
+      if (!session) return;
+      const target = event.target;
+      if (target instanceof HTMLElement) {
+        if (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable) return;
+        // 操作按钮聚焦时放行其原生 Enter/Space 点击，避免重复触发；但方向键、PgDn/PgUp、N/P、1-4 等快捷键仍应生效。
+        if (target.tagName === 'BUTTON'
+          && (event.key === 'Enter' || event.key === ' ')
+          && !target.classList.contains('quiz-option')
+          && !target.classList.contains('palette-item')) {
+          return;
+        }
       }
-      // 作答中：提交 / 上一题；已提交：下一题 / 上一题（可在设置 → 常规 → 快捷键改绑）
-      const action = resolveShortcutAction(event, shortcutConfig, result ? ['quizNext', 'quizPrev'] : ['quizSubmit', 'quizPrev']);
+      if (!result && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        if (question?.type === 'true_false') {
+          if (event.key === '1') { event.preventDefault(); choose('true'); return; }
+          if (event.key === '2') { event.preventDefault(); choose('false'); return; }
+        } else {
+          const option = question?.options[Number(event.key) - 1];
+          if (option) {
+            event.preventDefault();
+            choose(option.key);
+            return;
+          }
+        }
+      }
+      // 未提交时 Enter 提交、→/PgDn/N 可直接切下一题；已提交时 Enter/→/PgDn/N 均切下一题（可在设置 → 常规 → 快捷键改绑）
+      const action = resolveShortcutAction(event, shortcutConfig, result ? ['quizNext', 'quizPrev'] : ['quizSubmit', 'quizNext', 'quizPrev']);
       if (action === 'quizSubmit') {
         event.preventDefault();
         void submit();
         return;
       }
       if (action === 'quizNext') {
+        if (index >= curveQueue.length - 1 && !result) return;
         event.preventDefault();
         next();
         return;
@@ -236,7 +275,6 @@ export function QuizPage({ contextActive = true }: { contextActive?: boolean } =
       setSelected([]);
       setTextAnswer('');
       setResult(undefined);
-      setAnsweredIds([]);
       setAnswerStates({});
       setMasterPassword('');
       recommendShownRef.current = false;
@@ -248,11 +286,11 @@ export function QuizPage({ contextActive = true }: { contextActive?: boolean } =
 
   /** 结束当前会话，回到练习初始（选题）界面。会话结束弹窗关闭与「重新选择」共用。 */
   const resetToSetup = (): void => {
+    if (allowProgressPersistence) clearQuizProgress();
     setSession(undefined);
     setResult(undefined);
     setMasterPassword('');
     setAnswerStates({});
-    setAnsweredIds([]);
     setCurveQueue([]);
     setCurveStates({});
     setIndex(0);
@@ -278,30 +316,21 @@ export function QuizPage({ contextActive = true }: { contextActive?: boolean } =
   const submit = async (): Promise<void> => {
     if (submitting || result) return;
     const userAnswer = question && (question.type === 'single' || question.type === 'multiple' || question.type === 'true_false') ? selected.join(',') : textAnswer.trim();
-    if (!session || !question || !userAnswer) {
+    if (!session || !question || !currentEntry || !userAnswer) {
       Message.warning('请填写或选择答案');
       return;
     }
+    const entryId = currentEntry.entryId;
     setSubmitting(true);
     try {
       const submission = await post<SubmitResult>(`/api/quiz/sessions/${session.sessionId}/submit`, { questionId: question.id, userAnswer, timeSpent: 0, useAiGrading: question.type === 'essay', masterPassword: question.type === 'essay' && masterPassword ? masterPassword : undefined });
       setResult(submission);
-      setAnswerStates((states) => ({ ...states, [question.id]: { selected: [...selected], textAnswer, result: submission } }));
-      setAnsweredIds((ids) => [...new Set([...ids, question.id])]);
-      // 会话内记忆曲线：答错延迟重现；无法判定对错（如 essay 未评分）不触发重现。
+      setAnswerStates((states) => ({ ...states, [entryId]: { selected: [...selected], textAnswer, result: submission } }));
+      // 会话内记忆曲线：答错延迟重现；新重现条目使用独立 entryId，不清除当前槽位的错题记录与红色标记。
       const curveCorrect = submission.isCorrect !== false;
       const curve = applyCurveAnswer(curveQueue, index, curveCorrect, curveStates, curveConfigRef.current);
       setCurveQueue(curve.entries);
       setCurveStates(curve.states);
-      if (curve.requeued) {
-        // 重现时清除作答快照，让该题以全新状态再次作答。
-        setAnswerStates((states) => {
-          const next = { ...states };
-          delete next[question.id];
-          return next;
-        });
-        setAnsweredIds((ids) => ids.filter((id) => id !== question.id));
-      }
       // Right/wrong → mastery for memory curve when enrolled.
       // fromQueue: forceAdvance + planDate so backend clears 提前/到期 after a pass.
       const viewDay = planDate || new Date().toISOString().slice(0, 10);
@@ -350,7 +379,7 @@ export function QuizPage({ contextActive = true }: { contextActive?: boolean } =
     if (!session) return;
     const nextEntry = curveQueue[nextIndex];
     if (!nextEntry) return;
-    const saved = answerStates[nextEntry.resourceId];
+    const saved = answerStates[nextEntry.entryId];
     setIndex(nextIndex);
     setSelected(saved?.selected ?? []);
     setTextAnswer(saved?.textAnswer ?? '');
@@ -360,13 +389,19 @@ export function QuizPage({ contextActive = true }: { contextActive?: boolean } =
   const openSessionRecommend = (): void => {
     if (recommendShownRef.current) return;
     recommendShownRef.current = true;
-    const answered = Object.entries(answerStates).map(([id, state]) => ({
-      questionId: Number(id),
-      isCorrect: state.result.isCorrect
+    const latestByQuestion = new Map<number, boolean | null>();
+    const wrongIds = new Set<number>();
+    for (const entry of curveQueue) {
+      const state = answerStates[entry.entryId];
+      if (!state) continue;
+      latestByQuestion.set(entry.resourceId, state.result.isCorrect);
+      if (state.result.isCorrect === false) wrongIds.add(entry.resourceId);
+    }
+    const answered = [...latestByQuestion.entries()].map(([questionId, isCorrect]) => ({
+      questionId,
+      isCorrect
     }));
-    const wrongQuestionIds = answered
-      .filter((item) => item.isCorrect === false)
-      .map((item) => item.questionId);
+    const wrongQuestionIds = [...wrongIds];
     setRecommendPayload({ wrongQuestionIds, answered });
     setRecommendVisible(true);
   };
@@ -472,7 +507,11 @@ export function QuizPage({ contextActive = true }: { contextActive?: boolean } =
         </Space>
       </div>
     </section> : question ? <div className="study-session-layout">
-      <aside className="panel question-palette"><div className="panel-header"><h2>题号跳转</h2></div><div className="panel-body"><div className="palette-grid">{curveQueue.map((entry, itemIndex) => <button type="button" key={entry.entryId} title={entry.attempt > 0 ? `第 ${entry.attempt + 1} 遍重现` : undefined} className={`palette-item ${itemIndex === index ? 'current' : ''} ${answeredIds.includes(entry.resourceId) ? 'answered' : ''} ${entry.attempt > 0 ? 'repeat' : ''}`} onClick={() => jump(itemIndex)}>{itemIndex + 1}</button>)}</div><Text type="secondary">蓝色：当前 · 绿色：已作答 · 橙色描边：重现题</Text></div></aside>
+      <aside className="panel question-palette"><div className="panel-header"><h2>题号跳转</h2></div><div className="panel-body"><div className="palette-grid">{curveQueue.map((entry, itemIndex) => {
+        const entryState = answerStates[entry.entryId];
+        const statusClass = entryState ? (entryState.result.isCorrect === false ? 'wrong' : 'answered') : '';
+        return <button type="button" key={entry.entryId} title={entry.attempt > 0 ? `第 ${entry.attempt + 1} 遍重现` : undefined} className={`palette-item ${itemIndex === index ? 'current' : ''} ${statusClass} ${entry.attempt > 0 ? 'repeat' : ''}`} onClick={() => jump(itemIndex)}>{itemIndex + 1}</button>;
+      })}</div><Text type="secondary">蓝色：当前 · 绿色：答对 · 红色：答错 · 橙色描边：重现题</Text></div></aside>
       <div className="quiz-layout"><div className="quiz-card">
         <div className="quiz-progress"><span>第 {index + 1} / {curveQueue.length} 题</span>{currentEntry && currentEntry.attempt > 0 ? <Tag color="orange">第 {currentEntry.attempt + 1} 遍</Tag> : null}<Tag color={questionTypeColor(question.type)}>{questionTypeLabel(question.type)}</Tag></div>
         <div className="quiz-progress-track" aria-hidden="true"><div className="quiz-progress-fill" style={{ width: `${((index + 1) / Math.max(curveQueue.length, 1)) * 100}%` }} /></div>
@@ -488,10 +527,20 @@ export function QuizPage({ contextActive = true }: { contextActive?: boolean } =
             </button>;
           })}
         </div>}
-        {question.type === 'true_false' && <div className="true-false-options"><Button size="large" type={selected.includes('true') ? 'primary' : 'outline'} disabled={Boolean(result)} onClick={() => choose('true')}>正确</Button><Button size="large" type={selected.includes('false') ? 'primary' : 'outline'} disabled={Boolean(result)} onClick={() => choose('false')}>错误</Button></div>}
-        {question.type === 'fill' && <Input value={textAnswer} onChange={setTextAnswer} disabled={Boolean(result)} size="large" placeholder="填写答案" allowClear />}
+        {question.type === 'true_false' && <div className="true-false-options">
+          {([['true', '1', '正确'], ['false', '2', '错误']] as const).map(([val, keyNum, label]) => {
+            const isCorrect = result?.correctAnswer === val;
+            const isWrong = Boolean(result && selected.includes(val) && !isCorrect);
+            return <button key={val} type="button" disabled={Boolean(result)} className={`quiz-option true-false-btn ${selected.includes(val) ? 'selected' : ''} ${result && isCorrect ? 'correct' : ''} ${isWrong ? 'wrong' : ''}`} onClick={() => choose(val)}>
+              <span className="quiz-key">{keyNum}</span><span>{label}</span>
+              {result && isCorrect ? <Check size={17} color="#2ba471" /> : null}
+              {isWrong ? <X size={17} color="#f53f3f" /> : null}
+            </button>;
+          })}
+        </div>}
+        {question.type === 'fill' && <Input value={textAnswer} onChange={setTextAnswer} disabled={Boolean(result)} status={result?.isCorrect === false ? 'error' : undefined} size="large" placeholder="填写答案" allowClear />}
         {question.type === 'essay' && <><Input.TextArea value={textAnswer} onChange={setTextAnswer} disabled={Boolean(result)} placeholder="写下你的解答；提交后将尝试使用已配置的 AI 模型结合参考答案给出辅助建议" autoSize={{ minRows: 7, maxRows: 16 }} />{!result && <Space direction="vertical" size={4} style={{ width: '100%', marginTop: 12 }}><Input.Password value={masterPassword} onChange={setMasterPassword} placeholder="可选：AI 配置使用主密码时在此输入" /><Text type="secondary">主密码仅保留在当前练习页面，不会写入答案记录。</Text></Space>}</>}
-        {result && question.type !== 'essay' && <div className="feedback"><strong>{result.isCorrect ? '回答正确' : `回答错误，正确答案：${question.type === 'true_false' ? result.correctAnswer === 'true' ? '正确' : '错误' : result.correctAnswer}`}</strong><MarkdownContent value={result.analysis || '这道题暂无解析。'} /></div>}
+        {result && question.type !== 'essay' && <div className={`feedback ${result.isCorrect === true ? 'feedback-correct' : result.isCorrect === false ? 'feedback-wrong' : ''}`}><strong>{result.isCorrect ? '回答正确' : `回答错误，正确答案：${question.type === 'true_false' ? result.correctAnswer === 'true' ? '正确' : '错误' : result.correctAnswer}`}</strong><MarkdownContent value={result.analysis || '这道题暂无解析。'} /></div>}
         {result && question.type === 'essay' && <div className={`feedback essay-feedback ${result.gradingStatus === 'ai_suggested' ? 'ai-suggested' : 'ungraded'}`}>
           {result.gradingStatus === 'ai_suggested' && result.grading ? <><strong>AI 辅助建议：{result.grading.suggestedCorrect ? '回答基本符合要点' : '回答仍需完善'}</strong><div className="grading-metrics"><Tag color="arcoblue">建议得分 {Math.round(result.grading.score ?? 0)}</Tag><Tag>置信度 {Math.round((result.grading.confidence ?? 0) * 100)}%</Tag></div><MarkdownContent value={result.grading.explanation || '模型没有提供说明。'} /></> : <strong>{result.grading?.message || '答案已保存，AI 辅助判题不可用。'}</strong>}
           {result.correctAnswer ? <div className="reference-answer"><strong>参考答案</strong><MarkdownContent value={result.correctAnswer} /></div> : <Text type="secondary">本题未提供参考答案，AI 建议仅供复核。</Text>}
@@ -502,10 +551,14 @@ export function QuizPage({ contextActive = true }: { contextActive?: boolean } =
           <Button icon={<CalendarPlus size={16} />} onClick={() => openPlanForQuestions([question])}>加入计划</Button>
           <Button icon={<Sparkles size={16} />} onClick={() => setAiOpen(true)}>AI 讲解</Button>
           {result ? <Button icon={<CheckCircle2 size={16} />} onClick={excludeFromWrongBook}>移出错题本</Button> : null}
-          {!result ? <Button type="primary" loading={submitting} onClick={() => void submit()}>{question.type === 'essay' ? '提交并请求 AI 辅助判题' : '提交答案'}</Button> : <Button type="primary" icon={<ChevronRight size={16} />} onClick={next}>{index === curveQueue.length - 1 ? '完成' : '下一题'}</Button>}
+          {!result ? <Button key="submit" type="primary" loading={submitting} onClick={() => void submit()}>{question.type === 'essay' ? '提交并请求 AI 辅助判题' : '提交答案'}</Button> : <Button key="next" type="primary" icon={<ChevronRight size={16} />} onClick={next}>{index === curveQueue.length - 1 ? '完成' : '下一题'}</Button>}
         </div>
       </div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 14 }}><Button type="text" icon={<ChevronLeft size={16} />} disabled={index === 0} onClick={previous}>上一题</Button><Text type="secondary">{shortcutHint}</Text></div>
+      <div className="quiz-nav-bar">
+        <Button type="text" className="quiz-nav-btn" icon={<ChevronLeft size={16} />} disabled={index === 0} onClick={previous}>上一题</Button>
+        <Text type="secondary" className="quiz-nav-hint">{shortcutHint}</Text>
+        <Button type="text" className="quiz-nav-btn" disabled={index >= curveQueue.length - 1 && !result} onClick={next}>{index === curveQueue.length - 1 ? '完成' : '下一题'}<ChevronRight size={16} /></Button>
+      </div>
     </div></div> : <Empty description="题库中没有可练习的题目" />}
     <AddToNoteModal question={noteQuestion} visible={noteVisible} onClose={() => setNoteVisible(false)} />
     <AddToPlanModal

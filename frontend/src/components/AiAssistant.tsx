@@ -5,7 +5,6 @@ import { Button, Input, Message, Select, Space, Typography } from '@arco-design/
 import { ArrowDown, Copy, Download, FilePlus2, FileText, MoreHorizontal, PanelLeft, Paperclip, Pin, RotateCw, Send, Sparkles, Square, X } from 'lucide-react';
 import { SessionNavigation, type SessionNavigationHandle } from './ai-session/SessionNavigation';
 import { RecoveryFeedback } from './ai-session/RecoveryFeedback';
-import { ContextCompactionStatus } from './ai-session/ContextCompactionStatus';
 import { ConversationNavigation } from './ai-session/ConversationNavigation';
 import { getRoundPreview } from '../lib/conversationNavigation';
 import type { RoundPreview } from '../lib/conversationNavigation';
@@ -451,7 +450,6 @@ export function AiAssistant(): JSX.Element {
         contextCompaction: useMirror ? mirror?.contextCompaction : row.contextCompaction ?? mirror?.contextCompaction,
         toolActivities: useMirror ? mirror?.toolActivities
           : settleToolActivities(mergeToolActivities(mirror?.toolActivities, row.toolActivities)),
-        toolPhase: mirror?.toolPhase,
         processSegments: useMirror ? mirror?.processSegments
           : row.processSegments ? readProcessSegments(row.processSegments) : mirror?.processSegments,
         createdAt: row.createdAt,
@@ -896,10 +894,11 @@ export function AiAssistant(): JSX.Element {
           failure: snapshot.status === 'COMPLETED' ? undefined : snapshot.failure ?? previous?.failure,
           toolActivities: running ? mergeToolActivities(previous?.toolActivities, snapshot.toolActivities)
             : settleToolActivities(mergeToolActivities(previous?.toolActivities, snapshot.toolActivities)),
-          toolPhase: snapshot.phase === 'tools' ? 'tools' : 'answer', contextCompacting: running && (snapshot.contextCompaction?.running ?? snapshot.phase === 'compacting'),
+          contextCompacting: running && (snapshot.contextCompaction?.running ?? snapshot.phase === 'compacting'),
           processSegments: snapshot.processSegments ? readProcessSegments(snapshot.processSegments) : previous?.processSegments,
           contextCompaction: { running: running && (snapshot.contextCompaction?.running ?? snapshot.phase === 'compacting'),
-            completed: snapshot.contextCompaction?.completed ?? previous?.contextCompaction?.completed ?? originalAnswer?.contextCompaction?.completed },
+            completed: snapshot.contextCompaction?.completed ?? previous?.contextCompaction?.completed ?? originalAnswer?.contextCompaction?.completed,
+            marks: snapshot.contextCompaction?.marks ?? previous?.contextCompaction?.marks ?? originalAnswer?.contextCompaction?.marks },
           notice: running ? undefined : snapshot.status === 'COMPLETED'
             ? executionStopNotice(snapshot.finishReason) : snapshot.failure ? statusNotice(snapshot) : previous?.notice ?? statusNotice(snapshot), _key: previous?._key ?? (originalAnswer ? `h${originalAnswer.id}` : `a-${event.requestId}`) };
         if (index < 0) next.push(item); else next[index] = item;
@@ -918,7 +917,9 @@ export function AiAssistant(): JSX.Element {
       setMessages((current) => current.map((item) => item.role === 'assistant' && item.requestId === event.requestId
         ? { ...item, recovery: event.status.recovery === undefined ? item.recovery : event.status.recovery,
           failure: event.status.status === 'COMPLETED' ? undefined : event.status.failure ?? item.failure,
-          contextCompaction: event.status.contextCompaction ? { ...event.status.contextCompaction, running: false } : item.contextCompaction,
+          contextCompaction: event.status.contextCompaction
+            ? { ...event.status.contextCompaction, running: false, marks: event.status.contextCompaction.marks ?? item.contextCompaction?.marks }
+            : item.contextCompaction,
           contextCompacting: false,
           toolActivities: settleToolActivities(mergeToolActivities(item.toolActivities, event.status.toolActivities)) }
         : item));
@@ -929,7 +930,8 @@ export function AiAssistant(): JSX.Element {
     switch (event.type) {
       case 'compaction':
         patchAssistant((prev) => ({ contextCompacting: event.running,
-          contextCompaction: { running: event.running, completed: event.completed ?? prev.contextCompaction?.completed } }));
+          contextCompaction: { running: event.running, completed: event.completed ?? prev.contextCompaction?.completed,
+            marks: event.marks ?? prev.contextCompaction?.marks } }));
         return;
       case 'supplements':
         patchAssistant(() => ({ supplements: event.supplements }));
@@ -940,7 +942,7 @@ export function AiAssistant(): JSX.Element {
         patchAssistant(() => ({ recovery: event.recovery }));
         return;
       case 'activity':
-        patchAssistant((prev) => ({ toolActivities: mergeToolActivities(prev.toolActivities, event.activities), toolPhase: event.phase }));
+        patchAssistant((prev) => ({ toolActivities: mergeToolActivities(prev.toolActivities, event.activities) }));
         return;
       case 'process':
         // 这次响应转去调用工具：已显示的思考与过渡正文移入过程，回答区回到已确认前缀。
@@ -971,7 +973,8 @@ export function AiAssistant(): JSX.Element {
           processSegments: event.view.processSegments ?? prev?.processSegments,
           streaming: false,
           contextCompacting: false,
-          contextCompaction: { running: false, completed: event.view.contextCompaction?.completed ?? prev?.contextCompaction?.completed }
+          contextCompaction: { running: false, completed: event.view.contextCompaction?.completed ?? prev?.contextCompaction?.completed,
+            marks: event.view.contextCompaction?.marks ?? prev?.contextCompaction?.marks }
         }));
         invalidateSessionLists(true);
         return;
@@ -980,7 +983,9 @@ export function AiAssistant(): JSX.Element {
         // 具体错误保留在原回答内，刷新后仍可读回并重新生成。
         if (event.notStarted && turnTargetRef.current?.retryUserMessageId !== undefined) Message.error(event.message);
         patchAssistant((previous) => ({ failure: event.view.failure,
-          contextCompaction: event.view.contextCompaction ? { ...event.view.contextCompaction, running: false } : previous.contextCompaction }));
+          contextCompaction: event.view.contextCompaction
+            ? { ...event.view.contextCompaction, running: false, marks: event.view.contextCompaction.marks ?? previous.contextCompaction?.marks }
+            : previous.contextCompaction }));
         settleOrDropAssistant(event.view.failure ? outcomeNotice(event.view)
           : { code: 'REQUEST_FAILED', message: event.message || outcomeNotice(event.view)?.message || '生成中断，请重试' },
           event.view.toolActivities, event.view.recovery, event.notStarted === true);
@@ -989,7 +994,9 @@ export function AiAssistant(): JSX.Element {
       case 'status': {
         const settled = event.status.status !== undefined && event.status.status !== 'RUNNING';
         patchAssistant((previous) => ({ failure: event.status.status === 'COMPLETED' ? undefined : event.status.failure ?? previous.failure,
-          contextCompaction: event.status.contextCompaction ? { ...event.status.contextCompaction, running: false } : previous.contextCompaction }));
+          contextCompaction: event.status.contextCompaction
+            ? { ...event.status.contextCompaction, running: false, marks: event.status.contextCompaction.marks ?? previous.contextCompaction?.marks }
+            : previous.contextCompaction }));
         // 已经 COMPLETED 就别再说"不完整"：这时交给 refetch 拿服务端那份正文
         const notice = event.status.status === 'COMPLETED' ? executionStopNotice(event.status.finishReason) : statusNotice(event.status);
         settleOrDropAssistant(notice ? { code: notice.code, message: event.status.failure ? notice.message : event.message ?? notice.message } : undefined, event.status.toolActivities, event.status.recovery);
@@ -1045,6 +1052,8 @@ export function AiAssistant(): JSX.Element {
     const usedModel = activeModel ? { model: `${activeModel.provider.name} · ${activeModel.model.modelId}`,
       ...(activeEffort ? { reasoningEffort: activeEffort } : {}) } : {};
     turnTargetRef.current = { userKey, assistantKey };
+    // 自己发出新提问就回到最新并恢复跟随；生成期间手动上滑仍按阅读位置停留。
+    stickyBottomRef.current = true; restoreScrollRef.current = null;
     const snapshot = input.pageSnapshot;
     const boundPage = snapshot && snapshot.kind !== 'none' && snapshot.title ? { page: { title: snapshot.title } } : {};
     setMessages((current) => [...current, { role: 'user', content, displayContent: displayText, _key: userKey, ...boundPage },
@@ -1451,10 +1460,11 @@ export function AiAssistant(): JSX.Element {
                   data-conversation-round={item.role === 'user' ? item.roundNumber : undefined}
                   className={`chat-message ${item.role}${isAssistant && item._key === lastAssistantKey ? ' is-latest' : ''}${item.id !== undefined && item.id === highlightedMessage ? ' is-jump-target' : ''}`}>
                   {isAssistant && item.model ? <p className="chat-turn-model">{item.model}{item.reasoningEffort ? ` · 思考 ${item.reasoningEffort}` : ''}</p> : null}
-                  {isAssistant ? <ContextCompactionStatus state={item.contextCompaction ?? (item.contextCompacting ? { running: true } : undefined)} /> : null}
-                  {isAssistant && item.toolActivities?.length ? <ToolActivityGroup
-                    activities={item.toolActivities} active={item.streaming} phase={item.toolPhase}
-                    segments={item.processSegments}
+                  {isAssistant && (item.streaming || item.toolActivities?.length || item.processSegments?.length || item.reasoning || item.contextCompaction?.marks?.length) ? <ToolActivityGroup
+                    activities={item.toolActivities ?? []} active={item.streaming}
+                    segments={item.processSegments} reasoning={item.reasoning} answering={text !== ''}
+                    showStatus={!item.contextCompacting && !item.recovery}
+                    compactions={item.contextCompaction?.marks} compacting={item.contextCompacting}
                     renderText={(value) => <MarkdownContent value={value} onSessionLink={setSessionReference} onMaterialLink={openMaterial} />}
                     onOpenSession={(link) => {
                       const target = sessionsQuery.data?.find((entry) => entry.sessionLink === link);
@@ -1466,12 +1476,6 @@ export function AiAssistant(): JSX.Element {
                     }}
                     onOpenMaterial={openMaterial}
                     onDisclosure={() => { stickyBottomRef.current = false; }} /> : null}
-                  {isAssistant && item.reasoning ? (
-                    <details className="chat-reasoning" open={item.streaming}>
-                      <summary>思考过程{item.streaming ? '（生成中…）' : ''}</summary>
-                      <div className="chat-reasoning-body">{item.reasoning}</div>
-                    </details>
-                  ) : null}
                   {isAssistant && item.supplements?.some((s) => s.state === 'RECEIVED')
                     ? splitReply(text, item.supplements).map((part) => part.role === 'user'
                       ? <div className="chat-supplement" key={part.key}><small>插话 · 已接收</small><MarkdownContent value={part.text} onSessionLink={setSessionReference} onMaterialLink={openMaterial} />
@@ -1481,7 +1485,9 @@ export function AiAssistant(): JSX.Element {
                   {!isAssistant && item.page ? (item.page.link
                     ? <button type="button" className="chat-bound-page" title="提交时的业务页面，点击在主窗口查看" onClick={() => { void openMaterial(item.page!.link!); }}><FileText size={12} />{item.page.title}</button>
                     : <span className="chat-bound-page" title="提交时的业务页面"><FileText size={12} />{item.page.title}</span>) : null}
-                  {item.streaming && !item.contextCompacting && !item.toolActivities?.length ? <span className="chat-stream-cursor" aria-hidden="true" /> : null}
+                  {/* 回答正文开始后，进度由正文末尾的光标表示；之前的阶段由过程里的状态行表示。 */}
+                  {isAssistant && item.streaming && !item.contextCompacting && text !== ''
+                    && !item.toolActivities?.some((row) => row.state === 'RUNNING') ? <span className="chat-stream-cursor" aria-hidden="true" /> : null}
                   {isAssistant && item.recovery ? <RecoveryFeedback value={item.recovery} active={item.streaming} failureMessage={item.failure?.message} onStop={stopGeneration} /> : null}
                   {item.notice && !item.recovery ? (
                     <div className="ai-retrieval-notice">

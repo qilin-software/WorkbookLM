@@ -29,7 +29,7 @@ class AiReasoningSettingsTest {
         assertThrows(IllegalArgumentException.class, () -> AiReasoningSettings.read(Map.of("reasoningEfforts", List.of("none")), "anthropic"));
         assertThrows(IllegalArgumentException.class, () -> AiReasoningSettings.read(Map.of("reasoningControl", "budget"), "chat_completions"));
     }
-    @Test void bothProtocolsUseNativeFieldsAndBackgroundDisableWins() {
+    @Test void bothProtocolsUseNativeFieldsAndBackgroundRequestsFallBackToTheLowestDeclaredEffort() {
         var settings = AiReasoningSettings.read(Map.of("reasoningEfforts", List.of("high", "low"), "defaultReasoningEffort", "high"), "chat_completions");
         assertEquals(List.of("low", "high"), settings.efforts());
         for (boolean stream : List.of(true, false)) {
@@ -37,7 +37,16 @@ class AiReasoningSettingsTest {
             assertEquals("high", client.buildChatCompletionRequest(target, messages, stream).get("reasoning_effort"));
             assertEquals(Map.of("effort", "high"), client.buildAnthropicRequest(target("anthropic", settings, false), messages, stream).get("output_config"));
         }
-        assertFalse(client.buildChatCompletionRequest(target("chat_completions", settings, true), messages, false).containsKey("reasoning_effort"));
+        // 关闭思考的辅助请求：不认关闭开关的服务会按默认等级思考，因此改发已声明的最低一档。
+        var background = client.buildChatCompletionRequest(target("chat_completions", settings, true), messages, false);
+        assertEquals("low", background.get("reasoning_effort"));
+        assertEquals(false, background.get("enable_thinking"));
+        var widest = AiReasoningSettings.read(Map.of("reasoningEfforts", List.of("max", "none", "medium"), "defaultReasoningEffort", "max"), "chat_completions");
+        assertEquals("none", client.buildChatCompletionRequest(target("chat_completions", widest, true), messages, false).get("reasoning_effort"));
+        // 没有声明等级、或 Anthropic 协议（effort 同时影响正文）时不干预。
+        assertFalse(client.buildChatCompletionRequest(target("chat_completions", AiReasoningSettings.AUTO, true), messages, false).containsKey("reasoning_effort"));
+        var anthropic = client.buildAnthropicRequest(target("anthropic", AiReasoningSettings.read(Map.of("reasoningEfforts", List.of("low", "high"), "defaultReasoningEffort", "high"), "anthropic"), true), messages, false);
+        assertFalse(anthropic.containsKey("output_config")); assertFalse(anthropic.containsKey("thinking"));
         var none = AiReasoningSettings.read(Map.of("reasoningEfforts", List.of("none"), "defaultReasoningEffort", "none"), "chat_completions");
         assertEquals("none", client.buildChatCompletionRequest(target("chat_completions", none, false), messages, false).get("reasoning_effort"));
     }

@@ -1,11 +1,11 @@
 import { ListCollapse } from 'lucide-react';
-import type { ContextCompaction } from '../../lib/aiStream';
 import './context-compaction-status.css';
 
-export function ContextCompactionStatus({ state }: { state?: ContextCompaction }): JSX.Element | null {
-  if (!state?.running && !state?.completed) return null;
-  return <p className="context-compaction-status" role={state.running ? 'status' : undefined}>
+/** 一次压缩的标识：运行中或已成功；没成功的压缩不显示。位置由时间线锚点决定，这里只管内容。 */
+export function ContextCompactionStatus({ running, completed }: { running?: boolean; completed?: boolean }): JSX.Element | null {
+  if (!running && !completed) return null;
+  return <span className="context-compaction-status" role={running ? 'status' : undefined}>
     <ListCollapse size={14} strokeWidth={1.4} aria-hidden="true" />
-    <span>{state.running ? '正在压缩上下文…' : '上下文已自动压缩'}</span>
-  </p>;
+    <span>{running ? '正在压缩上下文…' : '上下文已自动压缩'}</span>
+  </span>;
 }

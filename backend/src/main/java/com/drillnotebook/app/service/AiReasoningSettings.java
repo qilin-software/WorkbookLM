@@ -5,7 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-/** 模型能力声明与实际请求参数分离；未选默认值时不干预服务。 */
+/** 模型能力声明与实际请求参数分离；未选默认值时不干预服务，要求关闭思考的辅助请求见 {@link #apply}。 */
 public record AiReasoningSettings(String control, List<String> efforts, String defaultEffort, Integer budget) {
     public static final List<String> EFFORTS = List.of("none", "minimal", "low", "medium", "high", "xhigh", "max");
     public static final List<String> FIELDS = List.of("reasoningControl", "reasoningEfforts", "defaultReasoningEffort", "thinkingBudgetTokens");
@@ -46,7 +46,12 @@ public record AiReasoningSettings(String control, List<String> efforts, String d
     }
     public boolean specified() { return !defaultEffort.isEmpty() || budget != null; }
     public void apply(Map<String, Object> request, boolean anthropic, int maxTokens, boolean disableThinking) {
-        if (disableThinking) return;
+        if (disableThinking) {
+            // 关闭思考的辅助请求：不是每个兼容服务都认关闭开关（不认时按服务默认等级思考，挤占输出上限），
+            // 声明过思考等级的模型改发其中最低一档。Anthropic 的 effort 同时影响正文，保持不干预。
+            if (!anthropic && "effort".equals(control) && !efforts.isEmpty()) request.put("reasoning_effort", efforts.get(0));
+            return;
+        }
         if ("effort".equals(control) && !defaultEffort.isEmpty()) {
             if (!supported(anthropic ? "anthropic" : "chat_completions").contains(defaultEffort)) fail("当前协议不支持默认思考等级，请检查模型设置");
             if (anthropic) request.put("output_config", Map.of("effort", defaultEffort));

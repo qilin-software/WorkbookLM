@@ -15,6 +15,7 @@ import TableCell from '@tiptap/extension-table-cell';
 import { search } from 'prosemirror-search';
 import { NotebookCodeBlock } from './CodeBlockView';
 import { ColorHighlight, TextColorMark } from './textColors';
+import { TextAlignExtension } from './textAlign';
 import { SlashCommand } from './SlashCommand';
 import { BlockKeymap, BlockTargetHighlight } from './blockCommands';
 import { FileBlock, MarkdownBlock, MathBlock, MathInline, MermaidBlock, QuestionBlockNode, VideoBlock } from './extensions';
@@ -88,6 +89,7 @@ export function notebookExtensions(): Extensions {
     Subscript,
     TextColorMark,
     ColorHighlight,
+    TextAlignExtension,
     Link.configure({
       openOnClick: false,
       autolink: true,

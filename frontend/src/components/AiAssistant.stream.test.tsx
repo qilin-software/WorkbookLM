@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { AiAssistant } from './AiAssistant';
@@ -47,6 +47,10 @@ const renderAssistant = () => {
 };
 
 const messageNodes = (): Element[] => Array.from(document.querySelectorAll('.chat-message'));
+
+/** 文档顺序：second 是否排在 first 之后（压缩标识必须留在压缩发生的位置）。 */
+const follows = (first: Element | null, second: Element | null): boolean =>
+  Boolean(first && second && (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING));
 
 /** v2 的 requestId 由前端生成：断言取消与查状态用的就是发出去的那一个身份。 */
 const turnRequestId = (): string => String((streamChatMock.mock.calls[0][1] as { requestId: string }).requestId);
@@ -124,7 +128,7 @@ describe('AiAssistant 流式会话状态', () => {
     renderAssistant(); await send('继续长会话');
     await waitFor(() => expect(streamCallbacks).toBeTruthy());
     act(() => streamCallbacks!.onMetadata?.({ requestId: turnRequestId(), sessionId: 10,
-      contextCompaction: { running: true, completed: false } }));
+      contextCompaction: { running: true, completed: false, marks: [{ tools: 0, segments: 0 }] } }));
     expect(screen.getByText('正在压缩上下文…')).toBeVisible();
     act(() => streamCallbacks!.onError({ requestId: turnRequestId(), sessionId: 10, partial: true,
       code: 'CONTEXT_SUMMARY_INVALID', message: '上下文摘要格式无效，原历史已保留', stateDurable: true,
@@ -137,6 +141,25 @@ describe('AiAssistant 流式会话状态', () => {
     expect(screen.queryByText('上下文已自动压缩')).toBeNull();
     expect(streamChatMock).toHaveBeenCalledTimes(1);
     expect(apiPost.mock.calls.filter(([url]) => url === '/api/ai/chat')).toHaveLength(0);
+  });
+
+  it('压缩标识留在压缩发生的位置：排在已有的工具行之后，之后产出的步骤排在它下面', async () => {
+    renderAssistant(); await send('继续长会话');
+    await waitFor(() => expect(streamCallbacks).toBeTruthy());
+    const later: ToolActivity = { ...activity, sequence: 2, toolName: 'search_memories', state: 'RUNNING',
+      outcome: 'UNKNOWN', elapsedMs: null };
+    act(() => streamCallbacks!.onToolActivity?.({ requestId: turnRequestId(), toolActivities: [activity], phase: 'tools' }));
+    act(() => streamCallbacks!.onText('已读到的部分回答'));
+    // 压缩在这一刻开始：锚点记下已有的 1 行工具，之后产出的工具行排在它下面。
+    act(() => streamCallbacks!.onMetadata?.({ requestId: turnRequestId(),
+      contextCompaction: { running: true, marks: [{ tools: 1, segments: 0 }] } }));
+    act(() => streamCallbacks!.onToolActivity?.({ requestId: turnRequestId(), toolActivities: [activity, later], phase: 'tools' }));
+    const status = screen.getByText('正在压缩上下文…').closest('.context-compaction-status');
+    const rows = [...document.querySelectorAll('.ai-tool-row')];
+    expect(rows).toHaveLength(2);
+    expect(follows(rows[0], status)).toBe(true);
+    expect(follows(status, rows[1])).toBe(true);
+    expect(follows(status, screen.getByText('已读到的部分回答'))).toBe(true);
   });
 
   it('重试期间发生本地失败时显示最终具体原因，不被此前上游报错覆盖', async () => {
@@ -375,40 +398,52 @@ describe('AiAssistant 流式会话状态', () => {
     expect(apiPost.mock.calls.some((call) => call[0] === '/api/ai/chat')).toBe(false);
   });
 
-  it('工具步骤的思考与过渡正文实时显示，工具开始时移入过程，结束后折叠且只留最终回答', async () => {
+  it('思考实时展开并由状态行跟踪，工具开始时各步收成一行，回答由末尾光标跟踪，结束后收成摘要', async () => {
     renderAssistant();
     await send('复习计划怎么安排');
     await waitFor(() => expect(streamCallbacks?.onProcess).toBeTruthy());
-    act(() => {
-      streamCallbacks!.onReasoning('先确认复习目标');
-      streamCallbacks!.onText('我先查一下记忆。');
-    });
     const answer = document.querySelector('.chat-message.assistant.is-latest')!;
-    expect(answer.querySelector(':scope > .chat-reasoning-body, :scope > .chat-reasoning')).toHaveTextContent('先确认复习目标');
-    expect(screen.getByText('我先查一下记忆。')).toBeVisible();
-    expect(answer.querySelector('.ai-tool-activity')).toBeNull();
+    expect(within(answer as HTMLElement).getByRole('status')).toHaveTextContent('正在等待模型响应…');
+    expect(answer.querySelector('.chat-stream-cursor')).toBeNull();
+
+    act(() => streamCallbacks!.onReasoning('先确认复习目标'));
+    expect(answer.querySelector('.ai-step-body.is-live')).toHaveTextContent('先确认复习目标');
+    expect(within(answer as HTMLElement).getByRole('status')).toHaveTextContent('正在思考…');
+
+    act(() => streamCallbacks!.onText('我先查一下记忆。'));
+    expect(within(answer as HTMLElement).queryByRole('status')).toBeNull();
+    expect(answer.querySelector('.chat-stream-cursor')).not.toBeNull();
+    expect(screen.getByRole('button', { name: '思考 先确认复习目标' })).toHaveAttribute('aria-expanded', 'false');
 
     const segments = [{ anchor: 0, reasoning: '先确认复习目标', text: '我先查一下记忆。', truncated: false }];
     act(() => {
       streamCallbacks!.onProcess!({ requestId: turnRequestId(), segments, reply: '', reasoning: '' });
-      streamCallbacks!.onToolActivity!({ requestId: turnRequestId(), toolActivities: [activity], phase: 'tools' });
+      streamCallbacks!.onToolActivity!({ requestId: turnRequestId(),
+        toolActivities: [{ ...activity, state: 'RUNNING', outcome: 'UNKNOWN', elapsedMs: null }], phase: 'tools' });
     });
-    expect(answer.querySelector(':scope > .chat-reasoning')).toBeNull();
-    const process = answer.querySelector('.ai-tool-activity')!;
-    expect(process.querySelector('.ai-tool-segment')).toHaveTextContent('我先查一下记忆。');
-    expect([...process.querySelectorAll('.ai-tool-list > li')].map((item) => item.className)).toEqual(['ai-tool-segment', 'ai-tool-row']);
+    expect([...answer.querySelectorAll('.ai-tool-list > li')].map((item) => item.className))
+      .toEqual(['ai-step is-thought', 'ai-step is-note', 'ai-tool-row']);
+    expect(screen.getByRole('button', { name: '说明 我先查一下记忆。' })).toBeVisible();
     expect(screen.getAllByText('我先查一下记忆。')).toHaveLength(1);
+    expect(within(answer as HTMLElement).getByRole('status')).toHaveTextContent('正在新增记忆…');
+    expect(answer.querySelector('.chat-stream-cursor')).toBeNull();
 
-    act(() => streamCallbacks!.onText('根据记忆，先看内存管理。'));
+    act(() => {
+      streamCallbacks!.onToolActivity!({ requestId: turnRequestId(), toolActivities: [activity], phase: 'answer' });
+      streamCallbacks!.onText('根据记忆，先看内存管理。');
+    });
     expect(screen.getByText('根据记忆，先看内存管理。')).toBeVisible();
+    expect(within(answer as HTMLElement).queryByRole('status')).toBeNull();
+    expect(answer.querySelector('.chat-stream-cursor')).not.toBeNull();
     act(() => streamCallbacks!.onDone({ requestId: turnRequestId(), status: 'COMPLETED', reply: '根据记忆，先看内存管理。', reasoning: '',
       toolActivities: [activity], processSegments: segments, stateDurable: true }));
-    expect(screen.getByRole('button', { name: /1 次工具调用/ })).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.getByText('我先查一下记忆。')).not.toBeVisible();
+    expect(screen.getByRole('button', { name: /已新增 1 条.*思考 1 次 · 1 次工具调用/ })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('button', { name: '说明 我先查一下记忆。', hidden: true })).not.toBeVisible();
+    expect(answer.querySelector('.chat-stream-cursor')).toBeNull();
     expect(screen.getByText('根据记忆，先看内存管理。')).toBeVisible();
   });
 
-  it('工具更新不拉回底部，历史占位回流保留当前正文和手动折叠选择', async () => {
+  it('工具更新不拉回底部，历史占位回流保留当前正文和手动展开选择', async () => {
     renderAssistant();
     await send('检索后继续回答');
     await waitFor(() => expect(streamCallbacks?.onToolActivity).toBeTruthy());
@@ -419,8 +454,8 @@ describe('AiAssistant 流式会话状态', () => {
       streamCallbacks!.onText('正在生成的正文');
       streamCallbacks!.onToolActivity!({ requestId: turnRequestId(), toolActivities: [activity], phase: 'answer' });
     });
-    const group = screen.getByRole('button', { name: /已新增 1 条.*1 次工具调用/ });
-    fireEvent.click(group);
+    const row = screen.getByRole('button', { name: /新增记忆 已新增 1 条/ });
+    fireEvent.click(row);
     serverMessages = [
       { id: 101, role: 'user', content: '检索后继续回答', requestId: turnRequestId() },
       { id: 102, role: 'assistant', content: '', requestId: turnRequestId(), turnStatus: 'RUNNING', toolActivities: [activity] }
@@ -431,8 +466,8 @@ describe('AiAssistant 流式会话状态', () => {
     expect(screen.getByText('正在生成的正文')).toBeVisible();
     expect(document.querySelector('.chat-message.user .ai-retrieval-notice')).toBeNull();
     expect(document.querySelector('.chat-message.assistant .ai-retrieval-notice')).toBeNull();
-    expect(screen.getByRole('button', { name: /已新增 1 条.*1 次工具调用/ })).toBe(group);
-    expect(group).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('button', { name: /新增记忆 已新增 1 条/ })).toBe(row);
+    expect(row).toHaveAttribute('aria-expanded', 'true');
     viewport.grow(120);
     act(() => streamCallbacks!.onToolActivity!({ requestId: turnRequestId(), toolActivities: [activity], phase: 'answer' }));
     viewport.nextFrame();
@@ -474,7 +509,7 @@ describe('AiAssistant 流式会话状态', () => {
     expect(element.scrollTop).toBe(1600);
   });
 
-  it('在阅读旧消息时开始生成，回到底部仍能恢复逐帧跟随', async () => {
+  it('在阅读旧消息时发送新提问会回到最新并逐帧跟随，随后上滑仍保持阅读位置', async () => {
     renderAssistant();
     await waitFor(() => expect(screen.getByRole('button', { name: '发送' })).toBeEnabled());
     const viewport = mockChatViewport();
@@ -484,12 +519,15 @@ describe('AiAssistant 流式会话状态', () => {
     await send('继续回答');
     await waitFor(() => expect(streamCallbacks).toBeTruthy());
     viewport.nextFrame();
-    expect(viewport.element.scrollTop).toBe(500);
+    expect(viewport.element.scrollTop).toBe(1200);
 
-    viewport.scrollTo(1200);
     viewport.grow(200);
     viewport.nextFrame();
     expect(viewport.element.scrollTop).toBe(1400);
+    viewport.scrollTo(900);
+    viewport.grow(200);
+    viewport.nextFrame();
+    expect(viewport.element.scrollTop).toBe(900);
   });
 
   it('关闭再打开侧边栏触发的 refetch 不得把流式中的本地尾巴顶到最前', async () => {
@@ -527,7 +565,8 @@ describe('AiAssistant 流式会话状态', () => {
     expect(nodes[1].textContent).toContain('答一');
     expect(nodes[2].textContent).toContain('第二问');
     expect(nodes[3].textContent).toContain('第三问');
-    expect(nodes[4].querySelector('.chat-stream-cursor')).not.toBeNull();
+    // 尚无正文时由过程里的状态行表示进行中
+    expect(nodes[4].querySelector('.ai-step-status')).not.toBeNull();
   });
 
   it('停止携带本轮 requestId，等待后端终态且保留已受理提问', async () => {
@@ -588,7 +627,7 @@ describe('AiAssistant 流式会话状态', () => {
     act(() => streamCallbacks!.onError({ message: 'AI 服务返回内容为空（模型可能只返回了思考过程，请重试或换模型）' }));
 
     expect(apiPost.mock.calls.some((call) => call[0] === '/api/ai/chat')).toBe(false);
-    expect(await screen.findByText('先在草稿里想了几步')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: '已思考 先在草稿里想了几步' })).toBeInTheDocument();
     expect(screen.getByText('第二问')).toBeInTheDocument();
   });
 
