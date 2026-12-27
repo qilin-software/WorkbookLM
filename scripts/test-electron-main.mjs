@@ -417,3 +417,10 @@ test('没有任务时关闭主窗口不询问；助手窗口随之关闭', async
   assert.equal(h.quitDialog.shown.length, 0);
   assert.equal(h.windows[1].isDestroyed(), true);
 });
+
+test('主窗口最小尺寸允许缩放到半屏（覆盖 1280/1366/1440/1536/1920 半屏分屏）', async () => {
+  const h = await launch();
+  const main = h.windows[0];
+  assert.ok(main.options.minWidth <= 640, `minWidth 应 <= 640 以适配半屏分屏，实际 ${main.options.minWidth}`);
+  assert.ok(main.options.minHeight <= 540, `minHeight 应 <= 540，实际 ${main.options.minHeight}`);
+});

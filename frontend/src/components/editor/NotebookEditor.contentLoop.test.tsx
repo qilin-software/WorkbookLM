@@ -132,6 +132,7 @@ describe('内容同步边界', () => {
     ] };
     render(<LoopHost initial={initial} />);
     const editor = await mountedEditor();
+    const baseline = editor.getJSON();
     fireEvent.click((await screen.findAllByRole('button', { name: '编辑公式块' }))[1]);
     const toolbar = await screen.findByRole('toolbar', { name: '选中块操作' });
     fireEvent.click(within(toolbar).getByRole('button', { name: '复制副本' }));
@@ -148,14 +149,14 @@ describe('内容同步边界', () => {
     expect(screen.getAllByRole('button', { name: '编辑公式块' })).toHaveLength(2);
     fireEvent.keyDown(input, { key: 'Escape' });
     act(() => { editor.commands.undo(); });
-    expect(editor.getJSON()).toEqual(initial);
+    expect(editor.getJSON()).toEqual(baseline);
 
     fireEvent.click(screen.getAllByRole('button', { name: '编辑公式块' })[0]);
     fireEvent.click(within(await screen.findByRole('toolbar', { name: '选中块操作' })).getByRole('button', { name: '删除' }));
     expect(editor.state.doc.firstChild?.attrs.latex).toBe('y^3');
     expect(screen.getAllByRole('button', { name: '编辑公式块' })).toHaveLength(1);
     act(() => { editor.commands.undo(); });
-    expect(editor.getJSON()).toEqual(initial);
+    expect(editor.getJSON()).toEqual(baseline);
   });
 
   it.each(['c', '0'])('完整编辑器快捷键往返（返回键 %s）不被父组件回传覆盖', async (exitKey) => {
@@ -164,6 +165,7 @@ describe('内容同步边界', () => {
     ] }] };
     render(<LoopHost initial={initial} />);
     const editor = await mountedEditor();
+    const baseline = editor.getJSON();
     act(() => {
       editor.view.focus();
       editor.commands.selectAll();
@@ -176,7 +178,7 @@ describe('内容同步边界', () => {
       editor.view.dispatch(closeHistory(editor.state.tr));
       fireEvent.keyDown(editor.view.dom, { key: exitKey, ctrlKey: true, altKey: true });
     });
-    expect(editor.getJSON()).toEqual(initial);
+    expect(editor.getJSON()).toEqual(baseline);
     expect(document.querySelectorAll('.math-inline')).toHaveLength(1);
     act(() => { editor.commands.undo(); });
     expect(editor.state.doc.firstChild?.type.name).toBe('codeBlock');

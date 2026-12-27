@@ -102,13 +102,14 @@ describe('文件拖放与草稿回传闭环', () => {
   it('按鼠标落点插入，不按原光标位置插入，且可撤销', async () => {
     const resolve = deferredUpload();
     const editor = await mount();
+    const baseline = editor.getJSON();
     vi.spyOn(window, 'scrollBy').mockImplementation(() => {});
     drop(editor);
     expect(uploadAttachment).toHaveBeenCalledWith(11, expect.any(File));
     await act(async () => { resolve(attachment()); });
     expect(blocks(editor)).toEqual(['TOP', 'BOTTOM', 'file:1', '']);
     act(() => { editor.commands.undo(); });
-    expect(editor.getJSON()).toEqual(initial);
+    expect(editor.getJSON()).toEqual(baseline);
   });
 
   it('上传期间移动光标并在落点前打字，文件仍跟随原落点', async () => {

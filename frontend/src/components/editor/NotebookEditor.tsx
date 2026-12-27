@@ -250,9 +250,14 @@ export function NotebookEditor({ content, onChange, pageId, focusMode, onFocusMo
   // 只有外部来的新内容（服务端快照等）才整篇替换。切页靠父组件 key 重建编辑器，不走这里。
   useEffect(() => {
     if (!editor || !content || emittedContentRef.current.has(content)) return;
-    const next = JSON.stringify(content);
-    const current = JSON.stringify(editor.getJSON());
-    if (next !== current) editor.commands.setContent(content);
+    try {
+      if (editor.schema.nodeFromJSON(content).eq(editor.state.doc)) return;
+    } catch {
+      const next = JSON.stringify(content);
+      const current = JSON.stringify(editor.getJSON());
+      if (next === current) return;
+    }
+    editor.commands.setContent(content);
   }, [content, editor]);
 
   const openFind = useCallback((withReplace: boolean): void => {

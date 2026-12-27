@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { NodeViewWrapper, type NodeViewProps } from '@tiptap/react';
-import { Eye, EyeOff, Download, File as FileIcon, Minimize2 } from 'lucide-react';
+import { Eye, EyeOff, Download, File as FileIcon, Minimize2, AlignLeft, AlignCenter, AlignRight } from 'lucide-react';
 import { ImagePreview } from './preview/ImagePreview';
 import { DocxPreview } from './preview/DocxPreview';
 import { PdfPreview } from './preview/PdfPreview';
@@ -9,6 +9,7 @@ import { ArchiveBrowser } from './preview/ArchiveBrowser';
 import { typeIcons, fileCategory, formatBytes } from './preview/FileInfoPreview';
 import { attachmentContentUrl } from '../../lib/attachments';
 import { exitNodeSelection } from './EditorChrome';
+import { normalizeTextAlign, type TextAlign } from './textAlign';
 
 type View = 'preview' | 'download';
 
@@ -19,10 +20,16 @@ interface FileAttrs {
   fileSize: number;
   view: View;
   width: number | null;
+  align?: TextAlign;
 }
 
 // 图片宽度档位（占正文栏百分比）；null 为原始尺寸，不超过正文栏宽。
 const IMAGE_WIDTHS: ReadonlyArray<readonly [number | null, string]> = [[30, '小'], [50, '中'], [75, '大'], [null, '原始']];
+const IMAGE_ALIGNS: ReadonlyArray<readonly [TextAlign, string, typeof AlignLeft]> = [
+  ['left', '左对齐', AlignLeft],
+  ['center', '居中', AlignCenter],
+  ['right', '右对齐', AlignRight]
+];
 
 export function FileBlockNode({ node, updateAttributes, selected, view, getPos }: NodeViewProps): JSX.Element {
   const attrs = node.attrs as FileAttrs;
@@ -51,12 +58,13 @@ export function FileBlockNode({ node, updateAttributes, selected, view, getPos }
 
   const previewOpen = isZip ? browserOpen : inlineOpen;
 
-  // 预览状态下的图片以图片本身为主体显示，悬停时出现宽度、下载与收起操作。
+  // 预览状态下的图片以图片本身为主体显示，悬停时出现宽度、对齐、下载与收起操作。
   if (isImage && inlineOpen) {
     const width = typeof attrs.width === 'number' ? attrs.width : null;
+    const align = normalizeTextAlign(attrs.align);
     return (
       <NodeViewWrapper className={`file-block file-block--image${selected ? ' is-selected' : ''}`} contentEditable={false} data-file-block="true">
-        <figure className={`file-image-figure${width ? ' has-width' : ''}`} style={width ? { width: `${width}%` } : undefined}>
+        <figure className={`file-image-figure${width ? ' has-width' : ''}${align !== 'left' ? ` align-${align}` : ''}`} style={width ? { width: `${width}%` } : undefined}>
           <ImagePreview {...attrs} />
           <div className="file-image-toolbar" role="toolbar" aria-label="图片操作">
             {IMAGE_WIDTHS.map(([value, label]) => (
@@ -69,6 +77,19 @@ export function FileBlockNode({ node, updateAttributes, selected, view, getPos }
                 onMouseDown={(event) => event.stopPropagation()}
                 onClick={() => updateAttributes({ width: value })}
               >{label}</button>
+            ))}
+            <span className="file-image-toolbar__divider" aria-hidden="true" />
+            {IMAGE_ALIGNS.map(([value, label, AlignIcon]) => (
+              <button
+                key={value}
+                type="button"
+                className={align === value ? 'is-active' : undefined}
+                aria-pressed={align === value}
+                aria-label={label}
+                title={label}
+                onMouseDown={(event) => event.stopPropagation()}
+                onClick={() => updateAttributes({ align: value })}
+              ><AlignIcon size={14} /></button>
             ))}
             <span className="file-image-toolbar__divider" aria-hidden="true" />
             <a className="file-image-toolbar__icon" href={href} download={attrs.fileName} aria-label={`下载 ${attrs.fileName}`} title="下载" onMouseDown={(event) => event.stopPropagation()}>

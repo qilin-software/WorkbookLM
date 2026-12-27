@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Button, Empty, Select, Space, Tag, Tooltip, Tree, Typography } from '@arco-design/web-react';
+import { Button, Empty, Select, Space, Spin, Tag, Tooltip, Tree, Typography } from '@arco-design/web-react';
 import { BookOpenCheck, SlidersHorizontal } from 'lucide-react';
 import { get } from '../../lib/api';
 import type { Bank, KnowledgePoint, Question } from '../../lib/types';
@@ -12,6 +12,11 @@ import { KnowledgeMemorizeSession } from './KnowledgeMemorizeSession';
 import { usePersistSlice } from '../../hooks/useViewState';
 import { captureKeySet, putScoped, readKeySet, readPageSlice } from '../../lib/viewState';
 import { useRegisterPageContext } from '../../hooks/useRegisterPageContext';
+import {
+  clearKnowledgeMemorizeProgress,
+  loadKnowledgeMemorizeProgress,
+  saveKnowledgeMemorizeProgress
+} from '../../lib/practiceProgress';
 
 interface TreeDatum {
   key: string;
@@ -37,9 +42,10 @@ function subtreeCount(node: KnowledgeTreeNode): number {
  * 与「知识点」阅读页解耦：这里只保留背诵所需的选材与会话流程。
  */
 export function KnowledgeMemorizePanel({ contextActive = true }: { contextActive?: boolean } = {}): JSX.Element {
+  const [restoredProgress, setRestoredProgress] = useState(() => loadKnowledgeMemorizeProgress());
   const banksQuery = useQuery({ queryKey: ['banks'], queryFn: () => get<Bank[]>('/api/banks') });
   const cachedPractice = readPageSlice('practice');
-  const [bankId, setBankId] = useState<number | undefined>(cachedPractice.knowledgeBankId);
+  const [bankId, setBankId] = useState<number | undefined>(restoredProgress?.bankId ?? cachedPractice.knowledgeBankId);
   const resolvedBankId = bankId ?? banksQuery.data?.[0]?.id;
   useEffect(() => {
     const banks = banksQuery.data;
@@ -78,15 +84,21 @@ export function KnowledgeMemorizePanel({ contextActive = true }: { contextActive
 
   const [curveSettingsVisible, setCurveSettingsVisible] = useState(false);
   const [curveSummary, setCurveSummary] = useState(() => readSessionCurveConfig());
-  const [sessionIds, setSessionIds] = useState<number[]>();
+  const [sessionIds, setSessionIds] = useState<number[] | undefined>(restoredProgress?.sessionIds);
   useRegisterPageContext({ kind: 'knowledge', title: '背知识点（未开始）', route: '/practice',
     bankId: resolvedBankId, selectedIds, truncated: points.length > 20,
     markdown: points.slice(0, 20).map((p) => `知识点 #${p.id}：${p.title}`).join('\n')
   }, contextActive && !sessionIds?.length);
 
+  const finishSession = (): void => {
+    clearKnowledgeMemorizeProgress();
+    setRestoredProgress(null);
+    setSessionIds(undefined);
+  };
+
   const handleBankChange = (id: number): void => {
     setBankId(id);
-    setSessionIds(undefined);
+    finishSession();
   };
 
   // 勾选覆盖整棵树时等价于「全选」，按 all 哨兵存，避免写入上千个节点 key。
@@ -101,9 +113,25 @@ export function KnowledgeMemorizePanel({ contextActive = true }: { contextActive
     return <main className="page">
       <div className="page-heading">
         <div><h1>背知识点</h1><p>短周期记忆曲线：{describeSessionCurveConfig(curveSummary)}</p></div>
-        <Button onClick={() => setSessionIds(undefined)}>结束背诵</Button>
+        <Button onClick={finishSession}>结束背诵</Button>
       </div>
-      <KnowledgeMemorizeSession contextActive={contextActive} points={points} questions={questionsQuery.data ?? []} ids={sessionIds} onFinish={() => setSessionIds(undefined)} />
+      {pointsQuery.isLoading && !points.length ? (
+        <div style={{ textAlign: 'center', padding: 48 }}><Spin tip="正在恢复背诵进度…" /></div>
+      ) : (
+        <KnowledgeMemorizeSession
+          contextActive={contextActive}
+          points={points}
+          questions={questionsQuery.data ?? []}
+          ids={sessionIds}
+          initialProgress={restoredProgress}
+          onProgressChange={(snapshot) => saveKnowledgeMemorizeProgress({
+            bankId: resolvedBankId,
+            sessionIds,
+            ...snapshot
+          })}
+          onFinish={finishSession}
+        />
+      )}
     </main>;
   }
 
