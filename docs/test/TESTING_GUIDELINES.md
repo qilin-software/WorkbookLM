@@ -50,7 +50,9 @@ npm run test:backend
 
 另外执行 `git diff --check` 检查差异格式。最新版本的已执行范围、测试数量和未验收项记录在 [QA_CHECKLIST.md](QA_CHECKLIST.md)，不能把“前端通过”写成“全端门禁通过”。
 
-Electron 主进程有改动时，执行 `npm run test:electron` 和 `npm run build:electron`。入口回归在内存中执行真实 `electron/main.ts`，隔离 Electron / 后端 API；已接入根目录 `npm test`。另用 `npm run test:electron:native` 在 Windows 桌面会话中验证原生单实例锁和窗口恢复：加载重构建后的真实入口 / 路径模块，使用独立工作区 `temp/` 和后端桩，结束后清理；不运行真实 Java 或发行打包。原生测试不并入默认无桌面测试流程。
+Electron 主进程有改动时，执行 `npm run test:electron` 和 `npm run build:electron`。入口回归在内存中执行真实 `electron/main.ts`，隔离 Electron / 后端 API（覆盖单实例、主窗口最小尺寸半屏约束、窗口协作与更新宿主页，已接入根目录 `npm test`）。另用 `npm run test:electron:native` 在 Windows 桌面会话中验证原生单实例锁和窗口恢复：加载重构建后的真实入口 / 路径模块，使用独立工作区 `temp/` 和后端桩，结束后清理；不运行真实 Java 或发行打包。原生测试不并入默认无桌面测试流程。
+
+跨平台说明：Windows 本地门禁通过 PowerShell 7 执行上述命令（后端使用 `mvnw.cmd`）；在 Linux / 无 `mvnw.cmd` 环境下可直接运行 `npm test --prefix frontend`、`npm run build --prefix frontend`、`npm run build:electron && npm run test:electron`，后端使用已安装的 `mvn -f backend/pom.xml test`。
 
 软件内更新涉及程序 / 数据替换时，除以上门禁还需 `npm run test:updater:native`（重建 Rust helper、运行 Rust 单元与 Win32 原生专项）以及 `npm run test:updater:desktop`（实际 Electron、renderer、JAR、内嵌 JRE 的隔离更新 / 回滚闭环）。完整应用专项需要已构建的后端 JAR 与根目录 `jre/`，仅在 Windows 桌面会话运行；程序包、feed 和业务数据全部在工作区 `temp/`，测试结束清理自身进程和材料，不发布 Release、不修改用户 APP_ROOT。
 
@@ -66,13 +68,13 @@ Electron 主进程有改动时，执行 `npm run test:electron` 和 `npm run bui
 
 ## 三、 测试编写准则
 
-1. **测试隔离性 (Isolation)**：每个测试用例必须独立运行，禁止依赖其他用例的执行顺序或残留状态。
+1. **测试隔离性 (Isolation)**：每个测试用例必须独立运行，禁止依赖其他用例的执行顺序或残留状态。涉及界面状态记忆或练习进度持久化（`ui.viewState.v1`、`drill.{quiz,study,knowledge}.progress.v1` 等 `localStorage` 键）的前端单测须在 `beforeEach` / `afterEach` 清理存储。拖动类组件测试依赖 `frontend/src/test-setup.ts` 注入的 `PointerEvent` 最小实现。
 2. **拒绝假通过 (No False Positives)**：禁止写只调用函数但不做任何断言（Assertion）的无效测试。
 3. **修复 Bug 先写测试 (Test-First Bug Fixing)**：
    - 收到 Bug 报告后，先编写一个能够稳定复现该问题的失败测试（Red Test）。
    - 修复问题使测试通过（Green Test）后，方可完成修复。
 4. **Mock 使用节制**：优先测试真实的纯函数输入输出；仅对网络请求、文件 IO、定时器及外部 AI 服务使用 Mock。
-5. **编辑器闭环**：涉及节点视图、插入、转换或焦点的修复，必须覆盖 `onChange → 父组件 state → content` 回传。选区 / JSON / DOM / 撤销应保持一致，不能只验证命令返回 true。
+5. **编辑器闭环**：涉及节点视图、插入、转换、对齐或焦点的修复，必须覆盖 `onChange → 父组件 state → content` 回传。选区 / JSON / DOM / 撤销应保持一致，不能只验证命令返回 true。为节点或扩展新增带默认值的属性（如 `textAlign`、`FileBlock.align`）时，须覆盖不含该字段的旧文档 JSON 兼容及外部快照结构判等（防止误触发 `setContent` 循环，见 `NotebookEditor.contentLoop.test.tsx`）。
 6. **焦点与初始光标**：断言真实 `document.activeElement`、`selectionStart/selectionEnd` 及下一次输入落点，覆盖 Enter / Esc / blur、重新编辑、空节点、末尾节点；失焦和用户手选位置不得被延迟聚焦覆盖。
 7. **复制与异步边界**：公式复制走实际 `clipboardTextSerializer`，同时测软换行、富文本和统计口径；异步上传覆盖落点映射、光标移动、多文件顺序与编辑器销毁。保存重开的单测应经 JSON 重建，并明确不等于真实持久化验收。
 8. **运行结果**：退出码、失败 / 跳过数和 unhandled error 一并记录；React/Arco 开发告警单独说明，不以屏蔽全局错误换取通过。浏览器键盘 / 剪贴板和 Electron 实机结果分别记录。

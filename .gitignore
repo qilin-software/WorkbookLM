@@ -16,8 +16,8 @@ electron-dist/
 backend/target/
 # JVM probe bytecode and exported Maven test reports are generated evidence.
 *.class
-/surefire-reports/
-/failsafe-reports/
+surefire-reports/
+failsafe-reports/
 dist/
 release/
 out/
@@ -72,7 +72,7 @@ updater/target/
 /.npmrc
 /config.local.*
 /app-config.local.*
-/application-local.*
+application-local.*
 /settings.local.*
 secrets/
 credentials/
@@ -94,6 +94,7 @@ credentials/
 /logs/
 /runtime/
 /config/
+/portable.flag
 # Runtime uploaded attachments (images, PDFs, videos, etc.) — backend stores under data/attachments/
 backend/data/attachments/
 # Runtime artifacts when the backend runs/tests with backend/ as the working directory
@@ -165,6 +166,7 @@ temp/
 *.swp
 *.swo
 *.orig
+*.rej
 backend/testroot/
 
 # 本地维护脚本：只服务于个人机器的清理/体检，不作为项目工具链入库

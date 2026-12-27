@@ -102,6 +102,10 @@ CurveItemState { streak, repeats, done, abandoned, lastRatedEntryId?, lastRoundW
 
 题库页勾选部分题目后点「开始练习」，跳转 `/quiz?bankId=X&questionIds=…&from=bank`；刷题页显示「已选题目：N 题（可继续调整）」并保留选题器供增减；未勾选时仍按整库进入。错题页「错题再练」深链行为不变。
 
+### 4.5 常规练习进度保留与恢复（PR #82）
+
+常规刷题（`QuizPage`）、背题（`QuestionStudyPage`）与背知识点（`KnowledgeMemorizePanel` / `KnowledgeMemorizeSession`）的进行中进度由 `frontend/src/lib/practiceProgress.ts` 按版本化 localStorage key（`drill.quiz.progress.v1` / `drill.study.progress.v1` / `drill.knowledge.progress.v1`）持久化，切换页面、刷新或重启后自动恢复队列、曲线状态、当前题号与已作答/已评分记录。来自日历 / 今日队列 / 题库带参深链的会话跳过自动恢复，避免干扰定向学习；本轮完成（关闭结束推荐弹窗）或主动点击「重新选择 / 结束背诵」时立即清除快照。
+
 ## 5. 会话 ↔ 日历 / 跨天曲线联动
 
 短周期会话的结论要落到长周期安排上，才有「今天错的高频题，明天日历里再见」。三块联动都是**前端策略 + 既有后端接口**，后端零改动。
@@ -142,3 +146,5 @@ CurveItemState { streak, repeats, done, abandoned, lastRatedEntryId?, lastRoundW
 | `frontend/src/lib/useToday.test.tsx`（2 用例） | 轮询跨零点变更日期、窗口聚焦立即校准 |
 | `frontend/src/pages/CalendarPage.midnight.test.tsx`（3 用例） | 打开时高亮今天并加载其队列、跨零点选中日跟随并重新拉数、手动选中其他日期时不被跳转 |
 | `frontend/src/pages/BankPage.workspace.test.tsx` BNK-16/16b | 开始练习跳转：无勾选仅 bankId；有勾选携带 questionIds+from=bank |
+| `frontend/src/lib/practiceProgress.test.ts` | 刷题 / 背题 / 背知识点进行中进度快照的写入、恢复、损坏容错与清除 |
+| `frontend/src/pages/QuizPage.test.tsx` | 刷题按 `entryId` 持久标红、判断题 `1`/`2` 键与样式反馈、未提交前 `quizNext`/`quizPrev` 快捷键、底部「下一题」按钮及常规进度恢复 |

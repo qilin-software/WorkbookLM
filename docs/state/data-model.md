@@ -145,7 +145,7 @@ v21 的 `cache_read_included_in_input` 为 1 / 0 / null：1 表示原输入已�
 | 表 | 职责 | 关键约束 |
 |---|---|---|
 | `ai_context_entry` | 模型已确认的工具步骤、助手片段与恢复片段 | TEXT ID 主键，session / turn 级联删除，`(turn_id,sequence)` 唯一；记录 request / generation / revision / fingerprint 与协议身份；TOOL_STEP / ASSISTANT_SEGMENT / RECOVERY，OPEN → CLOSED，闭合后不可改写；载荷使用聊天密文 |
-| `ai_context_checkpoint` | 当前会话唯一续接摘要 | session_id 主键且级联删除；记录 revision / generation / history / policy、memory boundary / revision、生成目标与策略；加密载荷内含结构化摘要、真实来源覆盖和 memorySensitive |
+| `ai_context_checkpoint` | 当前会话唯一续接摘要 | session_id 主键且级联删除；记录 revision / generation / history / policy、memory boundary / revision、生成目标与策略；加密载荷内含续接摘要正文（continuation-v3，兼容旧 v2 结构化摘要）、程序保管的保护状态（回执与用户原话）、真实来源覆盖和 memorySensitive |
 | `ai_context_compaction_lease` | 压缩互斥与输入指纹 | session_id 主键且级联删除，租约标识 / 输入指纹 / 过期时刻，RUNNING / SUCCEEDED / FAILED；相同输入防重复执行 |
 
 原始消息与附件沿用旧表。新步骤保留实际提供给模型的有界调用 / 结果及必要协议状态，不保存网络原始 HTML、请求头或密钥。步骤载荷最多 2 MiB，续接检查点载荷最多 16 MiB、覆盖最多 65,536 个精确来源；continuation-v3 / payload schema 3 把模型写的 summary 正文与程序管理的 retained 分开保存，完整写入回执和带来源的用户原话一起加密；continuation-v2（summary 为结构化对象）仍可读取并在下次压缩时写成 v3，更早的策略从合格原历史重建（不增加表或 schema 版本）；密文及加密元数据按真实字节进入历史容量账本。步骤保存与轮次身份 / 容量更新同事务，检查点替换计净增量，不重复计费。
