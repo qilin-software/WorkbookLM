@@ -142,4 +142,40 @@ describe('ShortcutRecorder', () => {
     expect(spy).not.toHaveBeenCalled();
     window.removeEventListener('keydown', spy);
   });
+
+  it('REC-12: records Escape when rule allows plain keys (e.g. kcExit)', () => {
+    render(<Harness initial={[]} rule={PLAIN} />);
+    startRecording();
+    press('Escape');
+    expect(chips()).toEqual(['Esc']);
+    expect(screen.queryByText('按下按键…')).toBeNull();
+  });
+
+  it('REC-13: records Ctrl+Escape in global rule while bare Escape still cancels silently', () => {
+    const warn = vi.spyOn(Message, 'warning');
+    render(<Harness initial={['Ctrl+J']} rule={GLOBAL_RULE} />);
+    startRecording();
+    press('Escape', { ctrlKey: true });
+    expect(chips()).toEqual(['Ctrl', 'J', 'Ctrl', 'Esc']);
+    expect(warn).not.toHaveBeenCalled();
+    startRecording();
+    press('Escape');
+    expect(chips()).toEqual(['Ctrl', 'J', 'Ctrl', 'Esc']);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('REC-14: cancels recording on re-clicking the recorder button or clicking outside', () => {
+    render(<div><span data-testid="outside">空白</span><Harness initial={['Escape']} rule={PLAIN} /></div>);
+    startRecording();
+    expect(screen.getByText('按下按键…')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '录制中' }));
+    expect(screen.queryByText('按下按键…')).toBeNull();
+    expect(chips()).toEqual(['Esc']);
+
+    startRecording();
+    expect(screen.getByText('按下按键…')).toBeInTheDocument();
+    fireEvent.mouseDown(screen.getByTestId('outside'));
+    expect(screen.queryByText('按下按键…')).toBeNull();
+    expect(chips()).toEqual(['Esc']);
+  });
 });

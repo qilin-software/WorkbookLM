@@ -14,7 +14,9 @@ import {
 /**
  * 单个动作的快捷键编辑器：已绑定的组合键逐个显示为可移除的 chip，
  * 末尾的「+」进入录制态捕获下一组按键。
- * Esc 取消；Backspace / Delete 清空该动作全部绑定；单独的修饰键继续等待；
+ * 支持在允许单键的作用域（或加修饰键时）直接录入 Esc；
+ * 再次点击录制按钮或点击空白处取消，作用域不允许单独 Esc 时按 Esc 也可取消；
+ * Backspace / Delete 清空该动作全部绑定；单独的修饰键继续等待；
  * 不符合作用域规则的按键（如全局动作录单个字母）提示后退出。
  * 录制态由父组件持有（同一时刻只允许一个录制器），
  * 期间置 shortcuts 模块的 recording 标志，让全局快捷键监听让路。
@@ -59,6 +61,7 @@ export function ShortcutRecorder({ values, rule, recording, onStart, onStop, onA
   onStopRef.current = onStop;
   const ruleRef = useRef(rule);
   ruleRef.current = rule;
+  const buttonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!recording) return;
@@ -67,10 +70,6 @@ export function ShortcutRecorder({ values, rule, recording, onStart, onStop, onA
       // 录制期间吞掉所有按键，避免全局快捷键与页面快捷键被同时触发
       event.preventDefault();
       event.stopImmediatePropagation();
-      if (event.key === 'Escape') {
-        onStopRef.current();
-        return;
-      }
       if (event.key === 'Backspace' || event.key === 'Delete') {
         onClearRef.current();
         onStopRef.current();
@@ -79,6 +78,11 @@ export function ShortcutRecorder({ values, rule, recording, onStart, onStop, onA
       if (isModifierKey(event.key)) return; // 组合键未按完，继续等待
       const combo = acceleratorFromEvent(event, ruleRef.current);
       if (!combo) {
+        // 全局/编辑器等不允许裸 Esc 的作用域，按 Esc 仍静默取消
+        if (event.key === 'Escape') {
+          onStopRef.current();
+          return;
+        }
         Message.warning(rejectionMessage(ruleRef.current));
         onStopRef.current();
         return;
@@ -86,12 +90,20 @@ export function ShortcutRecorder({ values, rule, recording, onStart, onStop, onA
       onAddRef.current(combo);
       onStopRef.current();
     };
+    const onMouseDown = (event: MouseEvent): void => {
+      if (buttonRef.current?.contains(event.target as Node)) return;
+      onStopRef.current();
+    };
     window.addEventListener('keydown', onKey, true);
+    document.addEventListener('mousedown', onMouseDown, true);
     return () => {
       window.removeEventListener('keydown', onKey, true);
+      document.removeEventListener('mousedown', onMouseDown, true);
       setShortcutRecording(false);
     };
   }, [recording]);
+
+  const allowsPlainEscape = Boolean(rule.plainKeys && (!rule.mainKeys || rule.mainKeys.includes('Escape')));
 
   return (
     <div className="shortcut-editor">
@@ -110,11 +122,14 @@ export function ShortcutRecorder({ values, rule, recording, onStart, onStop, onA
         </span>
       ))}
       <button
+        ref={buttonRef}
         type="button"
         className={`shortcut-recorder${recording ? ' is-recording' : ''}`}
         aria-label={recording ? '录制中' : values.length ? '录入新按键' : '录入按键'}
-        title={recording ? 'Esc 取消 · Backspace 清空' : values.length ? '录入新按键' : '点击设置'}
-        onClick={() => { if (!recording) onStart(); }}
+        title={recording
+          ? (allowsPlainEscape ? '按下按键录入（支持 Esc）· 再次点击或点空白处取消 · Backspace 清空' : 'Esc 或点击空白处取消 · Backspace 清空')
+          : values.length ? '录入新按键' : '点击设置'}
+        onClick={() => { if (recording) onStop(); else onStart(); }}
       >
         {recording ? '按下按键…' : values.length ? <Plus size={14} /> : <span className="shortcut-key shortcut-key--empty">未设置</span>}
       </button>
