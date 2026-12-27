@@ -89,7 +89,7 @@ beforeEach(() => {
   });
   postMock.mockImplementation((url: string, body: Record<string, unknown>) => {
     if (url === '/api/quiz/sessions') {
-      const session: QuizSession = { sessionId: 9001, questions: SAMPLE_QUESTIONS };
+      const session: QuizSession = { sessionId: '9001', questions: SAMPLE_QUESTIONS };
       return Promise.resolve(session);
     }
     if (url === '/api/quiz/sessions/9001/submit') {

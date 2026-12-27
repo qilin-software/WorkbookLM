@@ -27,7 +27,7 @@ describe('practiceProgress', () => {
       bankId: 7,
       selectedQuestionIds: [11, 22],
       session: {
-        sessionId: 301,
+        sessionId: 'session-301',
         questions: [
           { id: 11, bankId: 7, type: 'true_false', stem: 'Q1', options: [] },
           { id: 22, bankId: 7, type: 'fill', stem: 'Q2', options: [] }

@@ -75,11 +75,16 @@ function sanitizeCurveConfig(value: unknown): SessionCurveConfig {
   if (!isObject(value)) return fallback;
   return {
     enabled: typeof value.enabled === 'boolean' ? value.enabled : fallback.enabled,
+    loops: typeof value.loops === 'number' && Number.isFinite(value.loops) ? value.loops : fallback.loops,
+    strategy: value.strategy === 'group' || value.strategy === 'tail' || value.strategy === 'gap'
+      ? value.strategy
+      : fallback.strategy,
+    groupSize: typeof value.groupSize === 'number' && Number.isFinite(value.groupSize) ? value.groupSize : fallback.groupSize,
     gap: typeof value.gap === 'number' && Number.isFinite(value.gap) ? value.gap : fallback.gap,
     maxRepeats: typeof value.maxRepeats === 'number' && Number.isFinite(value.maxRepeats) ? value.maxRepeats : fallback.maxRepeats,
-    loops: typeof value.loops === 'number' && Number.isFinite(value.loops) ? value.loops : fallback.loops,
-    strategy: value.strategy === 'gap' || value.strategy === 'end_of_group' ? value.strategy : fallback.strategy,
-    nextRoundOrder: value.nextRoundOrder === 'original' || value.nextRoundOrder === 'wrong_first'
+    passStreak: typeof value.passStreak === 'number' && Number.isFinite(value.passStreak) ? value.passStreak : fallback.passStreak,
+    skipPassed: typeof value.skipPassed === 'boolean' ? value.skipPassed : fallback.skipPassed,
+    nextRoundOrder: value.nextRoundOrder === 'original' || value.nextRoundOrder === 'wrongFirst' || value.nextRoundOrder === 'random'
       ? value.nextRoundOrder
       : fallback.nextRoundOrder
   };
@@ -136,7 +141,11 @@ export function loadQuizProgress(): QuizProgressSnapshot | null {
   const parsed = readJson(LS_QUIZ_PROGRESS);
   if (!isObject(parsed) || parsed.version !== 1) return null;
   const session = parsed.session;
-  if (!isObject(session) || typeof session.sessionId !== 'number' || !Array.isArray(session.questions) || session.questions.length === 0) {
+  const hasSessionId =
+    (typeof session === 'object' && session !== null && 'sessionId' in session)
+    && ((typeof (session as { sessionId: unknown }).sessionId === 'string' && (session as { sessionId: string }).sessionId.length > 0)
+      || typeof (session as { sessionId: unknown }).sessionId === 'number');
+  if (!isObject(session) || !hasSessionId || !Array.isArray(session.questions) || session.questions.length === 0) {
     return null;
   }
   if (!isCurveQueue(parsed.curveQueue)) return null;
