@@ -13,7 +13,7 @@
  *   避免改绑「打开 AI 助手」时旧绑定把侧栏一起唤出。
  */
 
-export type ShortcutScope = 'global' | 'quiz' | 'knowledgeCard' | 'editor' | 'bank' | 'notebook' | 'ai' | 'aiWindow';
+export type ShortcutScope = 'global' | 'quiz' | 'memorize' | 'knowledgeCard' | 'editor' | 'bank' | 'notebook' | 'ai' | 'aiWindow';
 
 export interface ShortcutScopeMeta {
   id: ShortcutScope;
@@ -27,6 +27,7 @@ export interface ShortcutScopeMeta {
 export const SHORTCUT_SCOPES: ShortcutScopeMeta[] = [
   { id: 'global', label: '全局', description: '任意页面生效。', plainKeys: false },
   { id: 'quiz', label: '刷题', description: '答题时生效；数字键选选项固定。', plainKeys: true },
+  { id: 'memorize', label: '背诵', description: '背题与背知识点会话中生效。', plainKeys: true },
   { id: 'knowledgeCard', label: '知识卡片全屏', description: '知识点全屏阅读时生效。', plainKeys: true },
   { id: 'editor', label: '笔记编辑器', description: '笔记页面内生效。', plainKeys: false },
   { id: 'bank', label: '题库', description: '题库列表项选中时生效。', plainKeys: true },
@@ -37,7 +38,8 @@ export const SHORTCUT_SCOPES: ShortcutScopeMeta[] = [
 
 export type ShortcutAction =
   | 'toggleAi' | 'toggleTheme' | 'openSettings'
-  | 'quizSubmit' | 'quizNext' | 'quizPrev'
+  | 'quizSubmit' | 'quizNext' | 'quizPrev' | 'quizJump'
+  | 'memorizeReveal' | 'memorizeAgain' | 'memorizeKnown' | 'memorizeNext' | 'memorizePrev' | 'memorizeJump'
   | 'kcSearch' | 'kcToggleOutline' | 'kcPrev' | 'kcNext' | 'kcExit'
   | 'editorFinishBlock' | 'editorFind' | 'editorReplace'
   | 'bankRename'
@@ -67,6 +69,13 @@ export const SHORTCUT_ACTIONS: ShortcutActionMeta[] = [
   { id: 'quizSubmit', scope: 'quiz', phase: 'answering', label: '提交答案', description: '作答中生效。', defaults: ['Enter', 'Ctrl+S'] },
   { id: 'quizNext', scope: 'quiz', phase: 'reviewing', label: '下一题', description: '切换下一题（Enter 在提交后生效）。', defaults: ['Enter', 'ArrowRight', 'PageDown', 'N'] },
   { id: 'quizPrev', scope: 'quiz', label: '上一题', description: '', defaults: ['ArrowLeft', 'PageUp', 'P'] },
+  { id: 'quizJump', scope: 'quiz', label: '按题号跳转', description: '打开题号输入框并跳转。', defaults: ['Ctrl+G'] },
+  { id: 'memorizeReveal', scope: 'memorize', phase: 'unrated', label: '显示答案 / 内容', description: '评分前生效；与评分后的 Enter 下一项分阶段复用。', defaults: ['Enter'] },
+  { id: 'memorizeAgain', scope: 'memorize', phase: 'unrated', label: '标记不会', description: '内容显示后、评分前生效。', defaults: ['1'] },
+  { id: 'memorizeKnown', scope: 'memorize', phase: 'unrated', label: '标记会', description: '内容显示后、评分前生效。', defaults: ['2'] },
+  { id: 'memorizeNext', scope: 'memorize', phase: 'rated', label: '下一题 / 下一个知识点', description: 'Enter 在评分后生效。', defaults: ['Enter', 'ArrowRight', 'PageDown', 'N'] },
+  { id: 'memorizePrev', scope: 'memorize', label: '上一题 / 上一个知识点', description: '', defaults: ['ArrowLeft', 'PageUp', 'P'] },
+  { id: 'memorizeJump', scope: 'memorize', label: '按题号跳转', description: '背题时打开题号输入框并跳转。', defaults: ['Ctrl+G'] },
   { id: 'kcSearch', scope: 'knowledgeCard', label: '搜索大纲与正文', description: '', defaults: ['Ctrl+F'] },
   { id: 'kcToggleOutline', scope: 'knowledgeCard', label: '折叠 / 展开大纲', description: '搜索框打开时不生效。', defaults: ['T'] },
   { id: 'kcPrev', scope: 'knowledgeCard', label: '上一张卡片', description: '', defaults: ['ArrowLeft'] },

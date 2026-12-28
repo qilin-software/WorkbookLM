@@ -48,6 +48,15 @@ describe('FileBlock 图片块对齐', () => {
     localStorage.clear();
   });
 
+  it('图片工具栏位于图片区域之外，不遮挡缩小后的图片内容', () => {
+    renderBlock({ width: 30 });
+    const toolbar = document.querySelector('.file-image-toolbar');
+    expect(toolbar).not.toBeNull();
+    expect(toolbar?.closest('.file-image-figure')).toBeNull();
+    expect(toolbar?.parentElement).toHaveClass('file-image-stage', 'align-left');
+    expect(toolbar?.parentElement?.querySelector('.file-image-figure')).not.toBeNull();
+    expect(screen.getByText('图片')).toBeInTheDocument();
+  });
   it('未设置对齐时默认左对齐且不带 align-center/align-right 类', () => {
     renderBlock({ align: undefined });
     const figure = document.querySelector('.file-image-figure');
@@ -88,11 +97,13 @@ describe('FileBlock 图片块对齐', () => {
       />
     );
     expect(document.querySelector('.file-image-figure')).toHaveClass('align-center');
+    expect(document.querySelector('.file-image-stage')).toHaveClass('align-center');
     expect(screen.getByRole('button', { name: '居中' })).toHaveAttribute('aria-pressed', 'true');
     unmount();
 
     renderBlock({ align: 'right' });
     expect(document.querySelector('.file-image-figure')).toHaveClass('align-right');
+    expect(document.querySelector('.file-image-stage')).toHaveClass('align-right');
     expect(screen.getByRole('button', { name: '右对齐' })).toHaveAttribute('aria-pressed', 'true');
   });
 });

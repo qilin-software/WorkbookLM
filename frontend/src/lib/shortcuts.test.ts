@@ -342,3 +342,19 @@ describe('recording 标志', () => {
     expect(isModifierKey('a')).toBe(false);
   });
 });
+
+describe('背诵快捷键配置', () => {
+  it('提供背诵显示、评分与导航的默认绑定，并允许分阶段复用 Enter', () => {
+    const config = defaultShortcutConfig();
+    expect(config.memorizeReveal).toEqual(['Enter']);
+    expect(config.memorizeAgain).toEqual(['1']);
+    expect(config.memorizeKnown).toEqual(['2']);
+    expect(config.memorizePrev).toEqual(['ArrowLeft', 'PageUp', 'P']);
+    expect(config.memorizeNext).toEqual(['Enter', 'ArrowRight', 'PageDown', 'N']);
+    expect(config.memorizeJump).toEqual(['Ctrl+G']);
+    expect(config.quizJump).toEqual(['Ctrl+G']);
+    expect(findShortcutConflicts(config)).toEqual({});
+    expect(resolveShortcutAction(keyEvent({ key: 'Enter' }), config, ['memorizeReveal'])).toBe('memorizeReveal');
+    expect(resolveShortcutAction(keyEvent({ key: 'Enter' }), config, ['memorizeNext'])).toBe('memorizeNext');
+  });
+});

@@ -12,6 +12,7 @@ import { MarkdownContent } from '../components/markdown/MarkdownRenderer';
 import { questionsToMarkdown } from '../lib/aiContext';
 import { useRegisterPageContext } from '../hooks/useRegisterPageContext';
 import { AdvancedQuestionSelector } from '../components/AdvancedQuestionSelector';
+import { QuestionNumberJumpDialog } from '../components/QuestionNumberJumpDialog';
 import { questionTypeColor, questionTypeLabel } from '../lib/quiz';
 import { AddToPlanModal } from '../components/AddToPlanModal';
 import { CompletePlanButton } from '../components/CompletePlanButton';
@@ -25,6 +26,7 @@ import type { CurveEntry, CurveItemState } from '../lib/sessionCurve';
 import { usePersistSlice } from '../hooks/useViewState';
 import { captureIdSet, putScoped, readIdSet, readPageSlice } from '../lib/viewState';
 import { describeAccelerator, describeAccelerators, resolveShortcutAction } from '../lib/shortcuts';
+import { gridNeighborIndex } from '../lib/questionNavigation';
 import { clearQuizProgress, loadQuizProgress, saveQuizProgress, type AnsweredQuestionState } from '../lib/practiceProgress';
 
 const { Text } = Typography;
@@ -74,14 +76,21 @@ export function QuizPage({ contextActive = true }: { contextActive?: boolean } =
   const setAiOpen = useUiStore((state) => state.setAiOpen);
   // 底部快捷键提示跟随「设置 → 常规 → 快捷键」里的当前绑定；数字选选项固定
   const shortcutConfig = useUiStore((state) => state.shortcutConfig);
+  const questionNavigationMode = useUiStore((state) => state.questionNavigationMode);
+  const [jumpDialogVisible, setJumpDialogVisible] = useState(false);
   const shortcutHint = useMemo(() => {
     const parts = ['数字 1-4 选择'];
     if (shortcutConfig.quizSubmit.length) parts.push(`${describeAccelerators(shortcutConfig.quizSubmit, '/')} 提交`);
-    if (shortcutConfig.quizPrev.length) parts.push(`${describeAccelerators(shortcutConfig.quizPrev, '/')} 上一题`);
-    if (shortcutConfig.quizNext.length) parts.push(`${describeAccelerators(shortcutConfig.quizNext, '/')} 下一题`);
+    const gridArrows = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
+    const prevKeys = questionNavigationMode === 'grid' ? shortcutConfig.quizPrev.filter((key) => !gridArrows.includes(key)) : shortcutConfig.quizPrev;
+    const nextKeys = questionNavigationMode === 'grid' ? shortcutConfig.quizNext.filter((key) => !gridArrows.includes(key)) : shortcutConfig.quizNext;
+    if (prevKeys.length) parts.push(`${describeAccelerators(prevKeys, '/')} 上一题`);
+    if (nextKeys.length) parts.push(`${describeAccelerators(nextKeys, '/')} 下一题`);
+    if (questionNavigationMode === 'grid') parts.push('方向键按网格移动');
+    if (shortcutConfig.quizJump.length) parts.push(`${describeAccelerators(shortcutConfig.quizJump, '/')} 按题号跳转`);
     const ai = shortcutConfig.toggleAi[0];
     return `${parts.join('，')}${ai ? ` · ${describeAccelerator(ai)} AI` : ''}`;
-  }, [shortcutConfig]);
+  }, [shortcutConfig, questionNavigationMode]);
   const banksQuery = useQuery({ queryKey: ['banks'], queryFn: () => get<Bank[]>('/api/banks') });
   const initialBank = Number(searchParams.get('bankId')) || undefined;
   const { planItemId, planDate } = planScopeFromSearch(searchParams);
@@ -209,7 +218,7 @@ export function QuizPage({ contextActive = true }: { contextActive?: boolean } =
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
-      if (!session) return;
+      if (!contextActive || !session) return;
       const target = event.target;
       if (target instanceof HTMLElement) {
         if (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable) return;
@@ -234,8 +243,21 @@ export function QuizPage({ contextActive = true }: { contextActive?: boolean } =
           }
         }
       }
-      // 未提交时 Enter 提交、→/PgDn/N 可直接切下一题；已提交时 Enter/→/PgDn/N 均切下一题（可在设置 → 常规 → 快捷键改绑）
-      const action = resolveShortcutAction(event, shortcutConfig, result ? ['quizNext', 'quizPrev'] : ['quizSubmit', 'quizNext', 'quizPrev']);
+      if (questionNavigationMode === 'grid' && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) {
+        event.preventDefault();
+        const nextIndex = gridNeighborIndex(index, event.key as 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight', curveQueue.length);
+        if (nextIndex !== null) jump(nextIndex);
+        return;
+      }
+      // Enter 提交/下一题与可自定义的顺序导航；题号跳转独立于作答状态。
+      const action = resolveShortcutAction(event, shortcutConfig, result
+        ? ['quizNext', 'quizPrev', 'quizJump']
+        : ['quizSubmit', 'quizNext', 'quizPrev', 'quizJump']);
+      if (action === 'quizJump') {
+        event.preventDefault();
+        setJumpDialogVisible(true);
+        return;
+      }
       if (action === 'quizSubmit') {
         event.preventDefault();
         void submit();
@@ -556,10 +578,11 @@ export function QuizPage({ contextActive = true }: { contextActive?: boolean } =
       </div>
       <div className="quiz-nav-bar">
         <Button type="text" className="quiz-nav-btn" icon={<ChevronLeft size={16} />} disabled={index === 0} onClick={previous}>上一题</Button>
-        <Text type="secondary" className="quiz-nav-hint">{shortcutHint}</Text>
+        {!jumpDialogVisible ? <Text type="secondary" className="quiz-nav-hint">{shortcutHint}</Text> : null}
         <Button type="text" className="quiz-nav-btn" disabled={index >= curveQueue.length - 1 && !result} onClick={next}>{index === curveQueue.length - 1 ? '完成' : '下一题'}<ChevronRight size={16} /></Button>
       </div>
     </div></div> : <Empty description="题库中没有可练习的题目" />}
+    <QuestionNumberJumpDialog visible={contextActive && jumpDialogVisible && !!session} maxQuestionNumber={curveQueue.length} onJump={jump} onClose={() => setJumpDialogVisible(false)} />
     <AddToNoteModal question={noteQuestion} visible={noteVisible} onClose={() => setNoteVisible(false)} />
     <AddToPlanModal
       visible={planVisible}

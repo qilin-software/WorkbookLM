@@ -95,6 +95,8 @@ export function SettingsPage(): JSX.Element {
   const outlineSide = useUiStore((state) => state.outlineSide);
   const setOutlineSide = useUiStore((state) => state.setOutlineSide);
   const notebookPanelsSwapped = useUiStore((state) => state.notebookPanelsSwapped);
+  const questionNavigationMode = useUiStore((state) => state.questionNavigationMode);
+  const setQuestionNavigationMode = useUiStore((state) => state.setQuestionNavigationMode);
   const setNotebookPanelsSwapped = useUiStore((state) => state.setNotebookPanelsSwapped);
   const shortcutConfig = useUiStore((state) => state.shortcutConfig);
   const setShortcutConfig = useUiStore((state) => state.setShortcutConfig);
@@ -349,6 +351,13 @@ export function SettingsPage(): JSX.Element {
           <div className="settings-row">
             <div><Typography.Text bold>交换笔记本页面与大纲位置</Typography.Text><br /><Typography.Text type="secondary">预览模式下将页面选择移到右侧，大纲移到左侧。</Typography.Text></div>
             <Switch checked={notebookPanelsSwapped} onChange={setNotebookPanelsSwapped} aria-label="交换笔记本页面与大纲位置" />
+          </div>
+          <div className="settings-row">
+            <div><Typography.Text bold>题号导航方式</Typography.Text><br /><Typography.Text type="secondary">影响练习与背题中的方向键；二维网格按题号格子的位置移动，前后顺序保持上一题 / 下一题逻辑。</Typography.Text></div>
+            <Radio.Group type="button" size="small" value={questionNavigationMode} onChange={(value) => setQuestionNavigationMode(value as 'grid' | 'sequential')} aria-label="题号导航方式">
+              <Radio value="sequential">前后顺序</Radio>
+              <Radio value="grid">二维网格</Radio>
+            </Radio.Group>
           </div>
           <div className="settings-row">
             <div><Typography.Text bold>记住上次停留位置与各页选择</Typography.Text><br /><Typography.Text type="secondary">重启后回到上次页面，并恢复各页勾选与切换。</Typography.Text></div>

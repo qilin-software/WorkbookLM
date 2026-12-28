@@ -64,9 +64,9 @@ export function FileBlockNode({ node, updateAttributes, selected, view, getPos }
     const align = normalizeTextAlign(attrs.align);
     return (
       <NodeViewWrapper className={`file-block file-block--image${selected ? ' is-selected' : ''}`} contentEditable={false} data-file-block="true">
-        <figure className={`file-image-figure${width ? ' has-width' : ''}${align !== 'left' ? ` align-${align}` : ''}`} style={width ? { width: `${width}%` } : undefined}>
-          <ImagePreview {...attrs} />
+        <div className={`file-image-stage align-${align}`}>
           <div className="file-image-toolbar" role="toolbar" aria-label="图片操作">
+            <span className="file-image-toolbar__label" aria-hidden="true">图片</span>
             {IMAGE_WIDTHS.map(([value, label]) => (
               <button
                 key={label}
@@ -99,7 +99,10 @@ export function FileBlockNode({ node, updateAttributes, selected, view, getPos }
               <Minimize2 size={15} />
             </button>
           </div>
-        </figure>
+          <figure className={`file-image-figure${width ? ' has-width' : ''}${align !== 'left' ? ` align-${align}` : ''}`} style={width ? { width: `${width}%` } : undefined}>
+            <ImagePreview {...attrs} />
+          </figure>
+        </div>
       </NodeViewWrapper>
     );
   }

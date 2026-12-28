@@ -75,6 +75,30 @@ describe('KnowledgeMemorizeSession 跨天评分', () => {
     expect(useUiStore.getState().pageContext.markdown).toBe('');
   });
 
+
+
+  it('shows the active memorization shortcuts below the session', () => {
+    openSession();
+    const hint = document.querySelector('.memorize-shortcut-hint');
+    expect(hint).toBeInTheDocument();
+    expect(hint?.closest('.study-session-main')?.querySelector('.quiz-card')).toBeInTheDocument();
+    expect(hint).toHaveTextContent('Enter 显示答案 / 内容');
+    expect(hint).toHaveTextContent('1 不会');
+    expect(hint).toHaveTextContent('2 会');
+    expect(hint).toHaveTextContent('←/PgUp/P 上一个');
+    expect(hint).toHaveTextContent('→/PgDn/N 下一个');
+  });
+  it('uses practice-style keyboard shortcuts to reveal and rate a knowledge point', async () => {
+    openSession();
+    await act(async () => { fireEvent.keyDown(window, { key: 'Enter' }); });
+    expect(screen.getByText(POINT.content)).toBeTruthy();
+    await act(async () => {
+      fireEvent.keyDown(window, { key: '2' });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(completeStudyMock).toHaveBeenCalledTimes(1);
+    expect(completeStudyMock.mock.calls[0][0]).toMatchObject({ quality: 4 });
+  });
   it('submits once on the first rating', async () => {
     openSession();
     await rate(true);

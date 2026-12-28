@@ -55,7 +55,7 @@ function press(key: string, init?: KeyboardEventInit): void {
 
 beforeEach(() => {
   // store 为模块级单例，逐条用例复位到出厂状态
-  useUiStore.setState({ aiOpen: false, shortcutConfig: defaultShortcutConfig(), outlineSide: 'left', notebookPanelsSwapped: false });
+  useUiStore.setState({ aiOpen: false, shortcutConfig: defaultShortcutConfig(), outlineSide: 'left', notebookPanelsSwapped: false, questionNavigationMode: 'sequential' });
   useUiStore.getState().setThemeMode('light');
   window.location.hash = '';
   vi.restoreAllMocks();
@@ -71,7 +71,7 @@ describe('SettingsPage 常规分区', () => {
     expect(screen.getByText('浅色')).toBeInTheDocument();
     expect(screen.getByText('深色')).toBeInTheDocument();
     expect(screen.getByText('跟随系统')).toBeInTheDocument();
-    expect(document.querySelectorAll('[data-scope]')).toHaveLength(8);
+    expect(document.querySelectorAll('[data-scope]')).toHaveLength(9);
     expect(screen.getByText('AI 助手窗口 · 仅在助手窗口内生效。')).toBeInTheDocument();
     expect(screen.getByText('全局 · 任意页面生效。')).toBeInTheDocument();
     expect(screen.getByText('知识卡片全屏 · 知识点全屏阅读时生效。')).toBeInTheDocument();
@@ -86,6 +86,15 @@ describe('SettingsPage 常规分区', () => {
     expect(chipsIn(shortcutRow('重命名笔记页'))).toEqual(['F2']);
     expect(screen.getByRole('button', { name: '全部恢复默认' })).toBeDisabled();
     expect(screen.queryByRole('button', { name: /^恢复默认：/ })).toBeNull();
+  });
+
+  it('question navigation mode can switch between sequential and spatial grid and persists', () => {
+    renderPage();
+    const row = within(shortcutRow('题号导航方式'));
+    expect(row.getByRole('radio', { name: '前后顺序' })).toBeChecked();
+    fireEvent.click(row.getByRole('radio', { name: '二维网格' }));
+    expect(useUiStore.getState().questionNavigationMode).toBe('grid');
+    expect(localStorage.getItem('ui.questionNavigationMode')).toBe('grid');
   });
 
   it('SET-2: choosing 跟随系统 switches theme mode and persists it', () => {
