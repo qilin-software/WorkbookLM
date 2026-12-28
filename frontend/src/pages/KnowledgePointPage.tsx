@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Form, Input, Message, Modal, Popconfirm, Select, Space, TreeSelect } from '@arco-design/web-react';
-import { FileUp, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { SmartImportButton } from '../components/import/SmartImportButton';
+import { Plus, Sparkles, Trash2 } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { del, get, post, put } from '../lib/api';
 import { friendlyMessage } from '../lib/errors';
@@ -32,7 +33,7 @@ export function KnowledgePointPage(): JSX.Element {
   const dayQueueMode = searchParams.get('dayQueue') === '1';
   const planResourceId = pointIdsFromQuery.length === 1 ? pointIdsFromQuery[0] : undefined;
   const queryClient = useQueryClient();
-  const fallbackFile = useRef<HTMLInputElement>(null);
+  const summaryFile = useRef<HTMLInputElement>(null);
   const banksQuery = useQuery({ queryKey: ['banks'], queryFn: () => get<Bank[]>('/api/banks') });
   // When deep-linking with pointIds, load all points (no bank filter) so the id is found across banks.
   const deepLinkActive = pointIdsFromQuery.length > 0;
@@ -201,7 +202,6 @@ export function KnowledgePointPage(): JSX.Element {
     },
     onError: (error) => Message.error(friendlyMessage(error, '清空知识库失败，请稍后重试')),
   });
-  const importMutation = useMutation({ mutationFn: (payload: { markdown: string }) => post<{ imported: number; failed: number; errors: string[]; strategy?: string }>('/api/knowledge-points/import/markdown', { bankId, content: payload.markdown }), onSuccess: (result) => { refresh(); const usedAi = result.strategy === 'ai-fallback'; Message.success(`已导入 ${result.imported} 个知识点${usedAi ? '（AI 兜底）' : ''}`); if (result.errors.length) Message.warning(result.errors.slice(0, 2).join('；')); }, onError: (error) => Message.error(friendlyMessage(error, '知识点导入失败，请稍后重试')) });
 
   const openEditor = (point?: KnowledgePoint, parentId?: number): void => {
     setEditing(point);
@@ -220,7 +220,6 @@ export function KnowledgePointPage(): JSX.Element {
     }
     setEditorVisible(true);
   };
-  const startImport = async (): Promise<void> => { if (window.api) { const result = await window.api.dialog.openTextFile(); if (!result.canceled && result.content !== undefined) importMutation.mutate({ markdown: result.content }); } else fallbackFile.current?.click(); };
   const startAiSummary = (): void => { setAiSummaryVisible(true); };
 
   // 三个总结任务：设 activeSummaryTask 让 Modal 显示 loading；fetch 不绑 Modal 可见态，关掉后后台继续跑，完成后弹 Toast + 刷新 + 清态。
@@ -278,7 +277,7 @@ export function KnowledgePointPage(): JSX.Element {
     setSessionIds(undefined);
   };
 
-  return <main className="page kp-page"><input hidden ref={fallbackFile} type="file" accept=".md,.markdown,.txt" onChange={(event) => { const file = event.target.files?.[0]; if (file) void file.text().then((value) => importMutation.mutate({ markdown: value })); event.target.value = ''; }} />
+  return <main className="page kp-page"><input hidden ref={summaryFile} type="file" accept=".md,.markdown,.txt" onChange={(event) => { const file = event.target.files?.[0]; if (file) void file.text().then(runSummaryImport).catch(() => Message.error('无法读取文件')); event.target.value = ''; }} />
     {dayQueueMode ? <DayQueueSessionBar /> : null}
     <div className="page-heading">
       <div>
@@ -291,7 +290,8 @@ export function KnowledgePointPage(): JSX.Element {
           {banksQuery.data?.map((bank) => <Select.Option key={bank.id} value={bank.id}>{bank.name}</Select.Option>)}
         </Select>
         <Input prefix={null} allowClear placeholder="搜索标题" value={search} onChange={setSearch} style={{ width: 200 }} />
-        <Button icon={<FileUp size={16} />} loading={importMutation.isPending} onClick={() => void startImport()}>导入 Markdown</Button>
+        <SmartImportButton key={bankId} bank={currentBank} format="knowledge"
+          onImported={() => void queryClient.invalidateQueries({ queryKey: ['knowledge-points'] })} />
         <Button type="secondary" icon={<Sparkles size={16} />} onClick={startAiSummary}>AI 总结</Button>
         <Button type="primary" icon={<Plus size={16} />} onClick={() => openEditor()}>新建知识点</Button>
         {(pointsQuery.data?.length ?? 0) > 0 && !sessionIds && (
@@ -427,7 +427,7 @@ export function KnowledgePointPage(): JSX.Element {
       bankHasSummary={(pointsQuery.data ?? []).some((point) => point.hasOriginal)}
       bankHasContent={(pointsQuery.data ?? []).length > 0}
       onPickFile={async (): Promise<string | undefined> => {
-        if (!window.api) { fallbackFile.current?.click(); return undefined; }
+        if (!window.api) { summaryFile.current?.click(); return undefined; }
         const result = await window.api.dialog.openTextFile();
         if (result.canceled || result.content === undefined) return undefined;
         return result.content;

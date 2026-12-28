@@ -57,6 +57,19 @@ public class ExportMarkdownParser {
         return result;
     }
 
+    List<QuestionFragment> fragments(String source) {
+        List<QuestionFragment> parts = new ArrayList<>();
+        for (String chunk : SEPARATOR.split(source.replace("\r\n", "\n").replace('\r', '\n'))) {
+            String block = chunk.strip();
+            if (block.isEmpty() || (!hasQuestionHeading(block) && parts.isEmpty())) continue;
+            parts.add(QuestionFragment.parse(parts.size() + 1, block, () -> {
+                if (!hasQuestionHeading(block)) throw new IllegalArgumentException("缺少题目标题");
+                return parseBlock(block);
+            }));
+        }
+        return parts;
+    }
+
     private static boolean hasQuestionHeading(String trimmed) {
         for (String line : trimmed.split("\n")) {
             if (line.trim().startsWith("###")) return true;

@@ -35,6 +35,10 @@
 | POST | `/banks/{id}/import/markdown` | Markdown 导入 |
 | POST | `/banks/{id}/import/json` | JSON 导入 |
 | POST | `/banks/{id}/import/pdf` | PDF 导入（规则 + AI 兜底） |
+| POST | `/banks/{id}/import/preview` | 创建智能导入预览，返回 jobId；format 为 markdown/json/pdf/knowledge，mode 为 rules/auto/ai，content 为文本或 PDF Base64。非 rules 需 allowAi=true |
+| GET | `/banks/{id}/import/preview/{jobId}` | 获取 running/ready/error、批次进度、诊断、条目和重复标记 |
+| POST | `/banks/{id}/import/preview/{jobId}/cancel` | 取消并丢弃未确认预览 |
+| POST | `/banks/{id}/import/preview/{jobId}/confirm` | 提交非空 indices 数组，按预览序号选择入库；同一预览只消费一次 |
 
 ### 2.2 刷题与错题
 

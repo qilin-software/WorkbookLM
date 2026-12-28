@@ -6,10 +6,15 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import com.drillnotebook.app.repository.KnowledgePointRepository;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CancellationException;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
@@ -189,5 +194,78 @@ class KnowledgePointImportServiceTest {
         assertEquals(List.of("计算机网络"), rebuilt.get(1).headingPath());
         assertEquals(List.of("计算机网络", "传输层"), rebuilt.get(2).headingPath());
         assertEquals(List.of("计算机网络"), rebuilt.get(3).headingPath());
+    }
+
+    @Test
+    void previewDoesNotWriteAndSaveUsesOnlyConfirmedSections() throws Exception {
+        var points = mock(KnowledgePointRepository.class);
+        var ai = mock(AiService.class);
+        var service = new KnowledgePointImportService(points, ai);
+        var preview = service.preview("# 目录\n##   \n## 子节\n正文", "auto", null);
+        assertEquals("rules", preview.strategy());
+        assertEquals(2, preview.sections().size());
+        assertEquals(List.of("目录"), preview.sections().get(1).headingPath());
+        verifyNoInteractions(points, ai);
+        var result = service.save(7L, List.of(preview.sections().get(1)), preview.strategy());
+        assertEquals(1, result.get("imported"));
+        verify(points).insert(7L, "子节", "正文", "目录", List.of(), List.of("目录"), List.of());
+        verifyNoMoreInteractions(points);
+    }
+
+    @Test
+    void rulesNeverFallsBackAndEmptyOutlinesNeverReachModel() {
+        var ai = mock(AiService.class);
+        var service = new KnowledgePointImportService(mock(KnowledgePointRepository.class), ai);
+        assertTrue(!service.preview("只有正文", "rules", null).errors().isEmpty());
+        for (String mode : List.of("rules", "auto", "ai")) {
+            var preview = service.preview("# 标题\n##  \n标签：重点\n### 子标题", mode, null);
+            assertTrue(preview.sections().isEmpty());
+            assertTrue(!preview.errors().isEmpty());
+        }
+        verifyNoInteractions(ai);
+    }
+
+    @Test
+    void forcedAiReportsProgressAndRebuildsPathsAcrossChunks() {
+        var ai = mock(AiService.class);
+        when(ai.importChunkChars()).thenReturn(8);
+        when(ai.parseKnowledgePointsFromText("# 父\n正文\n")).thenReturn(List.of(Map.of("title", "父", "content", "正文")));
+        when(ai.parseKnowledgePointsFromText("## 子\n内容")).thenReturn(List.of(Map.of("title", "子", "content", "内容", "level", 2)));
+        var service = new KnowledgePointImportService(mock(KnowledgePointRepository.class), ai);
+        List<String> progress = new ArrayList<>();
+        var preview = service.preview("# 父\n正文\n## 子\n内容", "ai", (done, total) -> progress.add(done + "/" + total));
+        assertEquals(List.of("0/2", "1/2", "2/2"), progress);
+        assertEquals("ai", preview.strategy());
+        assertEquals(List.of(), preview.errors());
+        assertEquals(List.of("父"), preview.sections().get(1).headingPath());
+    }
+
+    @Test
+    void cancellationBetweenChunksStopsRequestsAndPreservesSurrogatePairs() {
+        var ai = mock(AiService.class);
+        when(ai.importChunkChars()).thenReturn(3);
+        when(ai.parseKnowledgePointsFromText("甲乙")).thenReturn(List.of(Map.of("title", "甲", "content", "甲乙")));
+        var service = new KnowledgePointImportService(mock(KnowledgePointRepository.class), ai);
+        assertThrows(CancellationException.class, () -> service.preview("甲乙😀丙", "auto", (done, total) -> {
+            if (done == 1) throw new CancellationException();
+        }));
+        verify(ai).importChunkChars();
+        verify(ai).parseKnowledgePointsFromText("甲乙");
+        verifyNoMoreInteractions(ai);
+    }
+
+    @Test
+    void truncatedBlockIsIdentifiedAndLegacyImportNeverWritesPartialResults() {
+        var points = mock(KnowledgePointRepository.class);
+        var ai = mock(AiService.class);
+        when(ai.importChunkChars()).thenReturn(3);
+        when(ai.parseKnowledgePointsFromText("前半段")).thenReturn(List.of(Map.of("title", "前", "content", "前半段")));
+        when(ai.parseKnowledgePointsFromText("后半段")).thenThrow(new IllegalArgumentException("模型输出被截断"));
+        var service = new KnowledgePointImportService(points, ai);
+        var preview = service.preview("前半段后半段", "auto", null);
+        assertEquals(1, preview.sections().size());
+        assertTrue(preview.errors().get(0).contains("2/2 块：模型输出被截断"));
+        assertThrows(IllegalArgumentException.class, () -> service.importMarkdown(7L, "前半段后半段"));
+        verifyNoInteractions(points);
     }
 }

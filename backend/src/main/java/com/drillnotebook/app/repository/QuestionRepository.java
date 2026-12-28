@@ -46,6 +46,11 @@ public class QuestionRepository {
         return jdbc.queryForObject("SELECT * FROM question WHERE id = ?", rowMapper, id);
     }
 
+    public java.util.Set<String> contentHashes(long bankId) {
+        return new java.util.HashSet<>(jdbc.queryForList(
+                "SELECT content_hash FROM question WHERE bank_id = ? AND content_hash IS NOT NULL", String.class, bankId));
+    }
+
     public QuestionRecord findByHash(long bankId, String hash) {
         List<QuestionRecord> results = jdbc.query("SELECT * FROM question WHERE bank_id = ? AND content_hash = ?", rowMapper, bankId, hash);
         return results.isEmpty() ? null : results.get(0);

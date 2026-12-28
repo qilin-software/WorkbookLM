@@ -1,13 +1,13 @@
 package com.drillnotebook.app.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
@@ -38,58 +38,91 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class JsonQuestionParser {
-    private static final Logger log = LoggerFactory.getLogger(JsonQuestionParser.class);
     private final ObjectMapper mapper;
 
     public JsonQuestionParser(ObjectMapper mapper) { this.mapper = mapper; }
 
     public List<MarkdownQuestionParser.ParsedQuestion> parse(String source) {
+        var parts = fragments(source);
+        var parsed = parts.stream().map(QuestionFragment::question).filter(java.util.Objects::nonNull).toList();
+        if (parsed.isEmpty()) throw new IllegalArgumentException(parts.get(0).error());
+        return parsed;
+    }
+
+    List<QuestionFragment> fragments(String source) {
         if (source == null || source.isBlank()) throw new IllegalArgumentException("JSON 内容为空");
-        String cleaned = stripMarkdownFence(source);
-        JsonNode root = null;
-        Exception lastError = null;
-        List<String> candidates = new ArrayList<>();
-        candidates.add(cleaned);
-        candidates.add(repairUnescapedQuotes(cleaned));
-        String salvaged = salvageTruncatedQuestionsJson(cleaned);
-        if (salvaged != null && !salvaged.isBlank()) candidates.add(salvaged);
-        String salvagedRepaired = salvageTruncatedQuestionsJson(repairUnescapedQuotes(cleaned));
-        if (salvagedRepaired != null && !salvagedRepaired.isBlank()) candidates.add(salvagedRepaired);
-        for (String candidate : candidates) {
-            if (candidate == null || candidate.isBlank()) continue;
-            try {
-                root = mapper.readTree(candidate);
-                break;
-            } catch (Exception error) {
-                lastError = error;
-            }
+        String text = stripMarkdownFence(source);
+        JsonNode root = readJson(text);
+        if (root == null) return recoverFragments(text);
+        JsonNode questions = root.isArray() ? root : root.path("questions");
+        if (!questions.isArray() || questions.isEmpty()) throw new IllegalArgumentException("没有找到题目");
+        List<QuestionFragment> parts = new ArrayList<>();
+        for (JsonNode node : questions) {
+            int number = parts.size() + 1;
+            parts.add(QuestionFragment.parse(number, node.toString(), () -> parseQuestion(node, number)));
         }
-        if (root == null) {
-            String preview = cleaned.length() > 500 ? cleaned.substring(0, 500) + "..." : cleaned;
-            log.error("JSON 解析失败 last={} preview={}", lastError == null ? "unknown" : lastError.getMessage(), preview);
-            throw new IllegalArgumentException("题目 JSON 解析失败，请检查 AI 返回格式");
-        }
+        return parts;
+    }
 
-        JsonNode questionsNode = root.isArray() ? root : root.path("questions");
-        if (!questionsNode.isArray() || questionsNode.isEmpty()) throw new IllegalArgumentException("没有找到题目");
+    private JsonNode readJson(String text) {
+        try {
+            return mapper.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(text);
+        } catch (JsonProcessingException ex) {
+            return null;
+        }
+    }
 
-        List<MarkdownQuestionParser.ParsedQuestion> result = new ArrayList<>();
-        List<String> errors = new ArrayList<>();
-        for (int index = 0; index < questionsNode.size(); index++) {
-            try {
-                result.add(parseQuestion(questionsNode.get(index), index + 1));
-            } catch (IllegalArgumentException error) {
-                // 截断 JSON 尾部常有半截题目：跳过坏题，保留已完整解析的题
-                errors.add(error.getMessage() == null ? ("第 " + (index + 1) + " 题无效") : error.getMessage());
-            }
+    // 只在整体 JSON 语法损坏时扫描数组；按顶层逗号隔离坏项，保留截断尾部的原文和序号。
+    private List<QuestionFragment> recoverFragments(String text) {
+        int start = text.startsWith("[") ? 0 : text.indexOf("\"questions\"");
+        if (start < 0 || (start = text.indexOf('[', start)) < 0) {
+            throw new IllegalArgumentException("题目 JSON 解析失败，请检查格式");
         }
-        if (result.isEmpty()) {
-            throw new IllegalArgumentException(errors.isEmpty() ? "没有找到有效题目" : errors.get(0));
+        List<QuestionFragment> parts = new ArrayList<>();
+        boolean quoted = false;
+        int depth = 0;
+        int from = start + 1;
+        for (int i = from; i < text.length(); i++) {
+            if ((i & 4095) == 0) QuestionFragment.checkCancelled();
+            char c = text.charAt(i);
+            if (quoted && c == '\\') { i++; continue; }
+            if (c == '"') quoted = !quoted;
+            if (quoted) continue;
+            if (depth == 0 && (c == ',' || c == ']')) {
+                String part = text.substring(from, i).strip();
+                if (c == ',' || !part.isEmpty()) addFragment(parts, part, false);
+                if (c == ']') {
+                    if (!text.startsWith("[") && !text.endsWith("}")) {
+                        parts.add(QuestionFragment.failed(parts.size() + 1, "", "JSON 外层对象被截断"));
+                    }
+                    if (parts.isEmpty()) throw new IllegalArgumentException("没有找到题目");
+                    return parts;
+                }
+                from = i + 1;
+            } else if (c == '{' || c == '[') depth++;
+            else if (c == '}' || c == ']') depth--;
         }
-        if (!errors.isEmpty()) {
-            log.warn("JSON 导入跳过 {} 道坏题，成功 {} 道：{}", errors.size(), result.size(), String.join("；", errors.stream().limit(3).toList()));
+        String tail = text.substring(from).strip();
+        addFragment(parts, tail, true);
+        if (parts.get(parts.size() - 1).question() != null) {
+            parts.add(QuestionFragment.failed(parts.size() + 1, "", "JSON 数组被截断"));
         }
-        return result;
+        return parts;
+    }
+
+    private void addFragment(List<QuestionFragment> parts, String raw, boolean tail) {
+        int number = parts.size() + 1;
+        if (raw.isBlank()) {
+            parts.add(QuestionFragment.failed(number, raw, tail ? "JSON 被截断" : "JSON 项为空"));
+            return;
+        }
+        JsonNode node = readJson(raw);
+        JsonNode value = node == null ? readJson(repairUnescapedQuotes(raw)) : node;
+        if (value == null || value.isMissingNode()) {
+            parts.add(QuestionFragment.failed(number, raw, tail ? "JSON 被截断" : "JSON 格式错误"));
+        } else {
+            parts.add(QuestionFragment.parse(number, raw, () -> parseQuestion(value, number)));
+        }
     }
 
     private MarkdownQuestionParser.ParsedQuestion parseQuestion(JsonNode node, int ordinal) {

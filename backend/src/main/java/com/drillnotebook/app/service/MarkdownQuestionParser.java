@@ -31,6 +31,18 @@ public class MarkdownQuestionParser {
         return result;
     }
 
+    List<QuestionFragment> fragments(String source) {
+        List<QuestionFragment> parts = new ArrayList<>();
+        // 同时支持显式分隔符和相邻的 YAML 题块；不让损坏的前一个题块吞掉下一个。
+        String boundary = "(?m)^\\h*===\\h*$|(?=^---\\h*\\n(?:\\h*\\n)*\\h*[\\w-]+\\h*:)";
+        for (String block : source.replace("\r\n", "\n").replace('\r', '\n').strip().split(boundary)) {
+            if (block.isBlank()) continue;
+            if (parts.isEmpty() && block.stripLeading().startsWith("# ") && !block.contains("###")) continue;
+            parts.add(QuestionFragment.parse(parts.size() + 1, block.strip(), () -> parseBlockFromText(block)));
+        }
+        return parts;
+    }
+
     private ParsedQuestion parseBlockFromText(String block) {
         String trimmed = block.trim();
         if (!trimmed.startsWith("---")) throw new IllegalArgumentException("题目缺少 YAML frontmatter");
@@ -98,7 +110,7 @@ public class MarkdownQuestionParser {
     private static String stripValue(String value) {
         if (value == null) return null;
         String result = value.trim();
-        if ((result.startsWith("\"") && result.endsWith("\"")) || (result.startsWith("'") && result.endsWith("'"))) return result.substring(1, result.length() - 1);
+        if (result.length() >= 2 && ((result.startsWith("\"") && result.endsWith("\"")) || (result.startsWith("'") && result.endsWith("'")))) return result.substring(1, result.length() - 1);
         return result;
     }
 

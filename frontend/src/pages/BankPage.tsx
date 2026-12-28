@@ -1,16 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Checkbox, Empty, Input, Message, Modal, Popconfirm, Space, Spin, Tag, Typography } from '@arco-design/web-react';
 import type { RefInputType } from '@arco-design/web-react/es/Input/interface';
-import { BookOpenText, Braces, Edit3, FileUp, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { BookOpenText, Edit3, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { del, get, post, put } from '../lib/api';
 import { friendlyMessage } from '../lib/errors';
 import type { Bank, Question } from '../lib/types';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { MarkdownContent } from '../components/markdown/MarkdownRenderer';
 import { ExportActions } from '../components/ExportActions';
-import { PdfImportButton } from '../components/PdfImportButton';
+import { SmartImportButton } from '../components/import/SmartImportButton';
 import { questionExportDocument } from '../lib/export';
 import { QuestionEditorModal } from '../components/QuestionEditorModal';
 import { questionTypeColor, questionTypeLabel } from '../lib/quiz';
@@ -26,7 +25,7 @@ const { Text } = Typography;
 /** Which UI surface is editing the bank name — list (left) vs header (right). Never both. */
 type BankRenameSurface = 'list' | 'header';
 
-function PageHeading({ onCreate, onImportMarkdown, onImportJson, importingMarkdown, importingJson, pdfImport }: { onCreate: () => void; onImportMarkdown: () => void; onImportJson: () => void; importingMarkdown: boolean; importingJson: boolean; pdfImport: ReactNode }): JSX.Element {
+function PageHeading({ onCreate, bank, onImported }: { onCreate: () => void; bank?: Bank; onImported: () => void }): JSX.Element {
   return (
     <div className="route-command-row">
       <div className="route-command-row__context">
@@ -35,9 +34,9 @@ function PageHeading({ onCreate, onImportMarkdown, onImportJson, importingMarkdo
         <p className="route-workspace__sr-only">导入 Markdown、JSON 或 PDF 题库，管理题目并进入练习。</p>
       </div>
       <Space className="route-command-row__actions">
-        {pdfImport}
-        <Button icon={<FileUp size={16} />} loading={importingMarkdown} onClick={onImportMarkdown}>导入 Markdown</Button>
-        <Button icon={<Braces size={16} />} loading={importingJson} onClick={onImportJson}>导入 JSON</Button>
+        {(['pdf', 'markdown', 'json'] as const).map(format => (
+          <SmartImportButton key={format + bank?.id} bank={bank} format={format} onImported={onImported} />
+        ))}
         <Button type="primary" icon={<Plus size={16} />} onClick={onCreate}>新建题库</Button>
       </Space>
     </div>
@@ -50,8 +49,6 @@ export function BankPage(): JSX.Element {
   const [searchParams] = useSearchParams();
   const linkedBankId = Number(searchParams.get('bankId')) || undefined;
   const linkedQuestionId = Number(searchParams.get('questionId')) || undefined;
-  const fileInput = useRef<HTMLInputElement>(null);
-  const jsonFileInput = useRef<HTMLInputElement>(null);
   const cachedBanks = readPageSlice('banks');
   const [selectedId, setSelectedId] = useState<number | undefined>(linkedBankId ?? cachedBanks.selectedId);
   const [createVisible, setCreateVisible] = useState(false);
@@ -109,6 +106,7 @@ export function BankPage(): JSX.Element {
   const invalidate = () => {
     invalidateBanksEverywhere();
     void queryClient.invalidateQueries({ queryKey: ['questions', selectedId] });
+    void queryClient.invalidateQueries({ queryKey: ['knowledge-questions', selectedId] });
   };
 
   const createMutation = useMutation({
@@ -195,65 +193,11 @@ export function BankPage(): JSX.Element {
     renameMutation.mutate({ id: bank.id, name });
   };
 
-  const importMutation = useMutation({
-    mutationFn: (content: string) => post<{ imported: number; skipped: number; failed: number; errors?: string[] }>(`/api/banks/${selectedId}/import/markdown`, { content }),
-    onSuccess: (result) => {
-      invalidate();
-      Message.success(`导入完成：新增 ${result.imported}，跳过 ${result.skipped}，失败 ${result.failed}`);
-      if (result.errors?.length) Message.warning(result.errors.slice(0, 2).join('；'));
-    },
-    onError: (error) => Message.error(friendlyMessage(error, 'Markdown 导入失败，请稍后重试'))
-  });
-
-  const importJsonMutation = useMutation({
-    mutationFn: (content: string) => post<{ imported: number; skipped: number; failed: number; errors?: string[] }>(`/api/banks/${selectedId}/import/json`, { content }),
-    onSuccess: (result) => {
-      invalidate();
-      Message.success(`导入完成：新增 ${result.imported}，跳过 ${result.skipped}，失败 ${result.failed}`);
-      if (result.errors?.length) Message.warning(result.errors.slice(0, 2).join('；'));
-    },
-    onError: (error) => Message.error(friendlyMessage(error, 'JSON 导入失败，请稍后重试'))
-  });
-
   const deleteQuestionMutation = useMutation({
     mutationFn: (id: number) => del<void>(`/api/questions/${id}`),
     onSuccess: () => { invalidate(); Message.success('题目已删除'); },
     onError: (error) => Message.error(friendlyMessage(error, '题目删除失败，请稍后重试'))
   });
-
-  const openImportMarkdown = async (): Promise<void> => {
-    if (!selectedId) { Message.warning('请先创建或选择题库'); return; }
-    if (window.api) {
-      const result = await window.api.dialog.openTextFile(['md', 'markdown', 'txt']);
-      if (!result.canceled && result.content !== undefined) importMutation.mutate(result.content);
-      return;
-    }
-    fileInput.current?.click();
-  };
-
-  const openImportJson = async (): Promise<void> => {
-    if (!selectedId) { Message.warning('请先创建或选择题库'); return; }
-    if (window.api) {
-      const result = await window.api.dialog.openTextFile(['json']);
-      if (!result.canceled && result.content !== undefined) importJsonMutation.mutate(result.content);
-      return;
-    }
-    jsonFileInput.current?.click();
-  };
-
-  const onFallbackMarkdown = (event: React.ChangeEvent<HTMLInputElement>): void => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    void file.text().then((content) => importMutation.mutate(content));
-    event.target.value = '';
-  };
-
-  const onFallbackJson = (event: React.ChangeEvent<HTMLInputElement>): void => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    void file.text().then((content) => importJsonMutation.mutate(content));
-    event.target.value = '';
-  };
 
   const selectedBank = banksQuery.data?.find((bank) => bank.id === selectedId);
   const questions = questionsQuery.data ?? [];
@@ -277,16 +221,7 @@ export function BankPage(): JSX.Element {
 
   return (
     <main className="page route-workspace route-workspace--bank">
-      <PageHeading
-        onCreate={() => setCreateVisible(true)}
-        onImportMarkdown={() => void openImportMarkdown()}
-        onImportJson={() => void openImportJson()}
-        importingMarkdown={importMutation.isPending}
-        importingJson={importJsonMutation.isPending}
-        pdfImport={selectedId ? <PdfImportButton bankId={selectedId} onImported={invalidate} /> : null}
-      />
-      <input ref={fileInput} type="file" accept=".md,.markdown,.txt" hidden onChange={onFallbackMarkdown} />
-      <input ref={jsonFileInput} type="file" accept=".json,application/json" hidden onChange={onFallbackJson} />
+      <PageHeading onCreate={() => setCreateVisible(true)} bank={selectedBank} onImported={invalidate} />
       <div className="route-workspace__body bank-workspace">
         <aside className="local-explorer local-explorer--bank">
           <div className="local-explorer__header">

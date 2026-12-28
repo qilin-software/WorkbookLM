@@ -15,44 +15,28 @@ import org.springframework.stereotype.Service;
 @Service
 public class QuestionImportService {
 
-    private final MarkdownQuestionParser parser;
-    private final JsonQuestionParser jsonParser;
     private final QuestionRepository questions;
-    private final ImportOrchestrator orchestrator;
-    private final QuestionMarkdownRuleStrategy mdRuleStrategy;
-    private final ExportMarkdownRuleStrategy exportRuleStrategy;
-    private final QuestionMarkdownAiStrategy mdAiStrategy;
-    private final QuestionJsonRuleStrategy jsonRuleStrategy;
-    private final QuestionJsonAiStrategy jsonAiStrategy;
+    private final SmartQuestionParser parser;
 
-    public QuestionImportService(MarkdownQuestionParser parser, JsonQuestionParser jsonParser,
-                                  QuestionRepository questions, ImportOrchestrator orchestrator,
-                                  QuestionMarkdownRuleStrategy mdRuleStrategy,
-                                  ExportMarkdownRuleStrategy exportRuleStrategy,
-                                  QuestionMarkdownAiStrategy mdAiStrategy,
-                                  QuestionJsonRuleStrategy jsonRuleStrategy,
-                                  QuestionJsonAiStrategy jsonAiStrategy) {
-        this.parser = parser;
-        this.jsonParser = jsonParser;
+    public QuestionImportService(QuestionRepository questions, SmartQuestionParser parser) {
         this.questions = questions;
-        this.orchestrator = orchestrator;
-        this.mdRuleStrategy = mdRuleStrategy;
-        this.exportRuleStrategy = exportRuleStrategy;
-        this.mdAiStrategy = mdAiStrategy;
-        this.jsonRuleStrategy = jsonRuleStrategy;
-        this.jsonAiStrategy = jsonAiStrategy;
+        this.parser = parser;
     }
 
     public ImportResult importMarkdown(long bankId, String source) {
-        ImportRequest req = new ImportRequest(bankId, source, null, null, false);
-        RuleResult result = orchestrator.run(mdRuleStrategy, exportRuleStrategy, mdAiStrategy, req);
-        return importParsed(bankId, result.parsed(), result.strategy());
+        return importSource(bankId, "markdown", source, "auto", null);
     }
 
     public ImportResult importJson(long bankId, String source) {
-        ImportRequest req = new ImportRequest(bankId, source, null, null, false);
-        RuleResult result = orchestrator.run(jsonRuleStrategy, jsonAiStrategy, req);
-        return importParsed(bankId, result.parsed(), result.strategy());
+        return importSource(bankId, "json", source, "auto", null);
+    }
+
+    ImportResult importSource(long bankId, String format, String source, String mode, String password) {
+        var result = parser.parse(format, mode, source, password, (done, total) -> {});
+        var parsed = result.items().stream().map(SmartQuestionParser.Item::question).toList();
+        if (parsed.isEmpty()) throw new IllegalArgumentException(result.errors().isEmpty()
+                ? "没有找到有效题目" : String.join("；", result.errors()));
+        return importParsed(bankId, parsed, result.strategy()).withDiagnostics(result.errors(), result.warnings());
     }
 
     public ImportResult importParsed(long bankId, List<MarkdownQuestionParser.ParsedQuestion> parsed, String strategy) {
@@ -76,7 +60,7 @@ public class QuestionImportService {
             }
         }
         questions.rebuildFts();
-        return new ImportResult(imported, skipped, errors.size(), errors, strategy);
+        return new ImportResult(imported, skipped, errors.size(), errors, strategy, List.of());
     }
 
     public static String hash(MarkdownQuestionParser.ParsedQuestion item) throws NoSuchAlgorithmException, JsonProcessingException {
@@ -93,7 +77,13 @@ public class QuestionImportService {
         return HexFormat.of().formatHex(value);
     }
 
-    public record ImportResult(int imported, int skipped, int failed, List<String> errors, String strategy) {
+    public record ImportResult(int imported, int skipped, int failed, List<String> errors, String strategy, List<String> warnings) {
+        public ImportResult withDiagnostics(List<String> parseErrors, List<String> warnings) {
+            List<String> all = new ArrayList<>(parseErrors);
+            all.addAll(errors);
+            return new ImportResult(imported, skipped, failed + parseErrors.size(), all, strategy, warnings);
+        }
+
         public Map<String, Object> toMap() {
             Map<String, Object> result = new LinkedHashMap<>();
             result.put("imported", imported);
@@ -101,6 +91,7 @@ public class QuestionImportService {
             result.put("failed", failed);
             result.put("errors", errors);
             result.put("strategy", strategy);
+            result.put("warnings", warnings);
             return result;
         }
     }
