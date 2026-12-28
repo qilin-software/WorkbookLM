@@ -33,7 +33,7 @@ docs/
 | 文档 | 内容 |
 |---|---|
 | [state/architecture.md](state/architecture.md) | 项目架构、进程与模块边界、数据与便携约定 |
-| [state/v0.8.3-features.md](state/v0.8.3-features.md) | 当前 v0.8.3：上下文管理与压缩（continuation-v3）、实时流式与过程折叠、缓存用量口径及 `test` 近期紧急修复（PR #82）已实现并通过工程验证 |
+| [state/v0.8.3-features.md](state/v0.8.3-features.md) | v0.8.3 上下文管理与压缩（continuation-v3）、实时流式与过程折叠、缓存用量口径及 `test` 近期紧急修复（PR #82）已实现并通过工程验证 |
 | [state/v0.8.1-features.md](state/v0.8.1-features.md) | v0.8.1 功能与既有验证：失败重连、会话内对话跳转、助手模型选择持久化及页面适配 |
 | [state/data-model.md](state/data-model.md) | 当前数据库表与关键约束（schema 22）；完整 DDL 以 `backend/src/main/resources/schema.sql` 为准 |
 | [state/api-contracts.md](state/api-contracts.md) | 核心 REST / SSE 契约与错误格式 |
@@ -59,7 +59,7 @@ docs/
 2. 需求变更直接原地覆盖，不新增「补充决策」文档。
 3. 功能完成后标记结果并同步状态，施工材料保留至本版收尾；**下一版本开始前**统一移入 `docs/archive/<version>/`。归档时保留真实未完成项和验收限制，不以归档代替验收。
 
-当前施工为 [v0.8.3](state/v0.8.3-features.md)（插队于原定 `v0.9` 之前的预发行版本）的[上下文管理与压缩](work/ai-context-management/spec.md)，统一地基、续接摘要（continuation-v3 正文契约）、窗口预检、配置与进度已实现；源码分工见[实现说明](work/ai-context-management/implementation.md)，结果见[验证记录](work/ai-context-management/qa.md)。同版的实时流式、过程折叠与缓存用量口径见 [UI/UX](work/ai-live-stream/ui-ux.md)、[规格](work/ai-live-stream/spec.md)和[计划](work/ai-live-stream/plan.md)，已实现，Electron 实机观感待验收。2026-12-27 已将原定 v0.9 的 5 项紧急修复（半屏缩放、刷题交互、Esc 快捷键录制、练习进度保留与恢复、编辑器对齐；不含延后的「优化 AI 兜底」）合入 `test`（PR #82）并一并纳入 `v0.8.3` 预发行，记录见[v0.8.3 清单 §11](state/v0.8.3-features.md#11-合并至-test-的近期急迫修复pr-822026-12-27)与[QA 模块三十七](test/QA_CHECKLIST.md#模块三十七半屏适配刷题快捷键修复练习进度恢复与编辑器对齐pr-822026-12-27)。2026-11-15 已将 v0.8.2 清单、三个施工目录和草图共 16 份原文件移入[版本归档](archive/v0.8.2/README.md)。其中 `ai-conversation/` 包含 v0.8.1 与 v0.8.2 的连续施工记录，统一归档后继续供[v0.8.1 历史清单](state/v0.8.1-features.md)引用；原工程验证、匿名探测、实机 / 真实账户边界保留。此前的 [v0.8.0](archive/v0.8.0/README.md)、[v0.7.3](archive/v0.7.3/README.md)与 [v0.7.2](archive/v0.7.2/README.md)归档继续保留，历史测试见[测试清单](test/QA_CHECKLIST.md)。
+保留 [v0.8.3](state/v0.8.3-features.md)（插队于原定 `v0.9` 之前的预发行版本）的[上下文管理与压缩](work/ai-context-management/spec.md)，统一地基、续接摘要（continuation-v3 正文契约）、窗口预检、配置与进度已实现；源码分工见[实现说明](work/ai-context-management/implementation.md)，结果见[验证记录](work/ai-context-management/qa.md)。同版的实时流式、过程折叠与缓存用量口径见 [UI/UX](work/ai-live-stream/ui-ux.md)、[规格](work/ai-live-stream/spec.md)和[计划](work/ai-live-stream/plan.md)，已实现，Electron 实机观感待验收。2026-12-27 已将原定 v0.9 的 5 项紧急修复（半屏缩放、刷题交互、Esc 快捷键录制、练习进度保留与恢复、编辑器对齐；不含延后的「优化 AI 兜底」）合入 `test`（PR #82）并一并纳入 `v0.8.3` 预发行，记录见[v0.8.3 清单 §11](state/v0.8.3-features.md#11-合并至-test-的近期急迫修复pr-822026-12-27)与[QA 模块三十七](test/QA_CHECKLIST.md#模块三十七半屏适配刷题快捷键修复练习进度恢复与编辑器对齐pr-822026-12-27)。2026-11-15 已将 v0.8.2 清单、三个施工目录和草图共 16 份原文件移入[版本归档](archive/v0.8.2/README.md)。其中 `ai-conversation/` 包含 v0.8.1 与 v0.8.2 的连续施工记录，统一归档后继续供[v0.8.1 历史清单](state/v0.8.1-features.md)引用；原工程验证、匿名探测、实机 / 真实账户边界保留。此前的 [v0.8.0](archive/v0.8.0/README.md)、[v0.7.3](archive/v0.7.3/README.md)与 [v0.7.2](archive/v0.7.2/README.md)归档继续保留，历史测试见[测试清单](test/QA_CHECKLIST.md)。
 
 ## 3. 测试文档
 
@@ -90,7 +90,9 @@ docs/
 | [reference/knowledge-point-import.md](reference/knowledge-point-import.md) | 知识点 Markdown 导入 |
 | [reference/quiz-markdown-flow.md](reference/quiz-markdown-flow.md) | 刷题 Markdown 解析与渲染 |
 
-`docs/release/v<版本>-release-notes.md` 保存各版发行记录。当前 [v0.8.3 预发行说明](release/v0.8.3-release-notes.md)及云端 / 本地打包默认版本均已更新至 `v0.8.3` 预发行（待打标签发布）；[v0.8.2](release/v0.8.2-release-notes.md)、[v0.8.1](release/v0.8.1-release-notes.md) 与 [v0.8.0 发行说明](release/v0.8.0-release-notes.md)继续原位保留，不随施工材料迁移；历史工程验证、人工验收及发布边界见[归档入口](archive/v0.8.2/README.md)。实际发行状态以标签、GitHub Actions 与 Release 为准。**v1.0 之前均为不保证稳定性的预发行版**，没有预发行后缀也不代表稳定。工作流固定使用 Pre-release，不标记 Latest；正式发行渠道在 v1.0 时另行确认。正文按标签的完整基础版本选择，例如 `v0.8.3-rc.1` 选择 v0.8.3，缺失或空白即失败。
+`docs/release/v<版本>-release-notes.md` 保存各版发行记录。云端发布工作流和本地便携打包默认版本均为 [v0.8.4](release/v0.8.4-release-notes.md)。`v0.8.4-rc.1` 与 `v0.8.4` 共用同一份说明，正文缺失或空白时构建失败。手动触发默认只上传构建产物。v1.0 之前均为不保证稳定性的预发行版，工作流固定使用 Pre-release，不标记 Latest。实际发行以标签、GitHub Actions 与 Release 为准。
+
+历史说明保留在原位，包括 [v0.8.3](release/v0.8.3-release-notes.md)、[v0.8.2](release/v0.8.2-release-notes.md)、[v0.8.1](release/v0.8.1-release-notes.md) 和 [v0.8.0](release/v0.8.0-release-notes.md)。
 
 ## 5. 交接记忆
 
