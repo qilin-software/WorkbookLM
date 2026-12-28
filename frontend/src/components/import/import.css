@@ -1,0 +1,68 @@
+.import-preview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  max-height: 65vh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  color: var(--color-text-1);
+}
+.import-destination, .import-detail { color: var(--color-text-2); }
+.import-preview [role="alert"] { color: rgb(var(--danger-6)); }
+.import-preview progress { width: 100%; accent-color: rgb(var(--primary-6)); }
+.import-permission {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  background: var(--color-fill-1);
+  border-radius: 6px;
+}
+.import-selection { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.import-items, .import-notices { margin: 0; padding: 0; list-style: none; }
+.import-items li { border-top: 1px solid var(--color-border-2); padding: 12px 0; }
+.import-notices li { padding: 3px 0; white-space: pre-wrap; }
+.import-preview .arco-tag { margin-inline: 4px; }
+.import-detail { margin: 5px 0 0 24px; white-space: pre-wrap; }
+
+.import-answers { margin: 0; padding: 10px 14px; min-width: 0; border: 1px solid var(--color-border-2); border-radius: 6px; }
+.import-answers legend { font-weight: 500; padding: 0 4px; }
+.import-answers small { display: block; margin-top: 6px; color: var(--color-text-2); }
+.import-suggestion { margin: 8px 0 0 24px; padding: 10px; white-space: pre-wrap; background: var(--color-fill-1); border-radius: 6px; }
+
+.import-center { position: relative; display: flex; }
+.import-trigger {
+  display: inline-flex; align-items: center; gap: 7px; padding: 0 11px; height: 32px;
+  border-radius: var(--radius-pill); border: 1px solid var(--line); background: var(--panel-bg);
+  font: inherit; font-size: 13px; font-weight: 500; color: var(--label); cursor: pointer; white-space: nowrap;
+}
+.import-trigger:hover, .import-trigger[aria-expanded=true] { color: var(--accent); border-color: var(--accent-border); background: var(--accent-soft); }
+.import-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.import-center [data-state=running] { --task-color: rgb(var(--primary-6)); }
+.import-center [data-state=ready] { --task-color: rgb(var(--success-6)); }
+.import-center [data-state=error] { --task-color: rgb(var(--danger-6)); }
+.import-count { padding: 0 5px; min-width: 18px; font-size: 11px; line-height: 18px; background: var(--task-color); color: white; border-radius: 10px; }
+.import-spinner { color: var(--accent); animation: import-spin 1.2s linear infinite; }
+@keyframes import-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .import-spinner { animation: none; } }
+.import-panel {
+  position: absolute; top: calc(100% + 10px); right: 0; z-index: 900; width: min(370px, 94vw);
+  max-height: min(560px, 80vh); overflow: auto; overscroll-behavior: contain; text-align: left;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--panel-bg); box-shadow: 0 8px 30px #0002;
+  font-size: 13px; line-height: 1.55; color: var(--color-text-2); overflow-wrap: anywhere;
+}
+.import-panel-head, .import-card-title, .import-card-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.import-panel-head { padding: 12px 16px; position: sticky; top: 0; z-index: 1; background: var(--panel-bg); }
+.import-panel strong { font-size: 14px; color: var(--color-text-1); }
+.import-empty { padding: 22px 16px 36px; text-align: center; color: var(--muted); }
+.import-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; border-top: 1px solid var(--line); padding: 14px 16px; }
+.import-card-title strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.import-card-title span { flex: none; color: var(--task-color); font-weight: 500; }
+.import-card-actions { justify-content: flex-end; margin-top: 6px; }
+.import-problem { color: rgb(var(--danger-6)); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.import-progress { display: grid; gap: 4px; font-variant-numeric: tabular-nums; }
+.import-progress progress { width: 100%; accent-color: rgb(var(--primary-6)); }
+@media (max-width: 720px) {
+  .import-trigger-label { display: none; }
+  .import-trigger { padding: 0 8px; }
+  .import-panel { position: fixed; top: var(--topbar-h); right: 3vw; }
+}

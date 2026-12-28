@@ -97,20 +97,19 @@ D. static
 | 无选项 + 有答案 | `fill` 填空 |
 | 无选项 + 无答案 | `essay` 解答 |
 
-### 1.5 阈值——决定走规则还是 AI 兜底
+### 1.5 智能导入与核对
 
-`PdfTextAdapter.adapt()` 返回 `AdapterResult`，含置信度：
+PDF、Markdown 和 JSON 均先生成预览，确认后才写入题库。可选择：
 
-```
-confidence = (completeFrontmatter/total + validOptions/total) / 2
-```
+- **仅规则**：本地解析。适用于不希望把原文交给模型的情况。
+- **智能**：先按规则解析，能识别边界时只提交异常片段；完全无法识别时可能发送全文。规则已识别的题目优先，同题干冲突会提示核对。
+- **AI**：将原文按预算分批交给指定模型。智能及 AI 模式都需先核对模型并授权。
 
-`PdfImportService` 的阈值：
+PDF 不再因为题数少于 3 道就强制调用模型。按题检查答案与题型，扫描件如未提取到有效文字，需要先做 OCR。长文本分批处理，题目批次失败或输出截断时仅重试该批一次。检查警告和失败明细：无法可靠识别题数时，已识别的数量并不代表原文总数。
 
-- `totalQuestions < 3`（题数不够）→ 回退 AI
-- `confidence < 0.5`（置信度过低）→ 回退 AI
-- AI 也没配 → 抛错
-- **环回 Markdown 残迹**（含 `===` 分隔符 + 裸 `type:` frontmatter 行）会明确提示「此 PDF 的版式需 AI 解析但未配置 AI API Key，请在设置中配置后再试」
+重复项默认不选；已勾选的题目在保存时再次去重。解析时选择「后台继续解析」、点击 × 或按 Esc 可收起窗口。切换页面后仍可在右上角「后台任务」查看进度；点击「查看详情」或「核对并导入」恢复原窗口。收起待确认预览会保留勾选，确认导入后才写入原题库。点击「取消任务」并确认会丢弃预览；退出应用后不保留后台任务。预览保存在内存，停止访问约 30 分钟或应用重启后需要重新解析。
+
+**缺失答案处理方式**（题库 Markdown、JSON、PDF）：默认保留题目并留空；选择跳过时计入跳过数。智能或 AI 模式下可单独授权生成参考答案，逐题勾选「已核对，采纳此答案」才会保存，未采纳或生成失败一律留空。已有答案不参与生成。空答案的客观题不自动判错。
 
 ### 1.6 参考活模板
 
@@ -188,7 +187,7 @@ confidence = (completeFrontmatter/total + validOptions/total) / 2
 | `type` | string | ✅ | `single` / `multiple` / `fill` / `true_false` / `essay` 五选一 |
 | `stem` | string | ✅ | 题干，不能为空 |
 | `options` | array | 选择题必填 | `[{"key":"A","text":"..."}, ...]`，至少 2 项 |
-| `answer` | string | 除 essay 外必填 | single 单字母 `B`；multiple 逗号分隔 `A,C`；true_false `true`/`false`；fill 文本 |
+| `answer` | string | 可留空 | single 单字母 `B`；multiple 逗号分隔 `A,C`；true_false `true`/`false`；fill 文本 |
 | `analysis` | string | 可选 | 解析 |
 | `difficulty` | int | 可选，默认 3 | 1-5 整数，越界报错 |
 | `tags` | array | 可选 | `["java","basics"]` |
@@ -203,7 +202,7 @@ confidence = (completeFrontmatter/total + validOptions/total) / 2
 - 选择题 `options` 不是数组或 <2 项 → 「选择题至少需要两个选项」
 - `options` 元素不是对象或缺 `key`/`text` → 「第 N 题的选项格式不合法」
 - `difficulty` 不是 1-5 整数 → 「第 N �题难度必须是 1 到 5 的整数」
-- 选择题没 `answer` → 校验失败
+- 缺失 `answer` 时默认保留题目并留空；选择题仍需至少两个有效选项。
 - JSON 本身不合法 → 「JSON 格式不合法：...」
 
 ### 2.5 字段名大小写注意
@@ -233,7 +232,7 @@ PDF 里反过来——`PdfTextAdapter` 输出的规整 Markdown frontmatter 用 
 - **题型映射**：元数据引用块 `> ` 里的「题型：单选」等中文标签优先映射成枚举（单选→single、多选→multiple、填空→fill、判断→true_false、解答→essay）；缺失时按选项数 + 答案形态推断兜底。
 - **元数据回填**：`章节`/`标签`/`难度` 一并解析，`group_id` / `order_in_group` 恒为 `null`（导出格式未携带）。
 - **多行参考答案**：解答题的 `**参考答案：**` 后续行（直到 `**解析：**` 或块尾）作为答案收集。
-- **整批级失败**：源码为空抛异常；0 题返回空列表由 Orchestrator 切下一兜底。字段级错误（题干空、题型无效）抛 `IllegalArgumentException`，单题跳过不阻断整批导入。
+- **解析失败**：按原题编号列出异常，保留有效题目供确认；没有任何有效题目时不入库。
 
 JSON 导入不受影响，仍走两步链路（JSON 规则 → JSON AI）。
 

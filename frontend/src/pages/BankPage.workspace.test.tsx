@@ -106,6 +106,11 @@ const baseQuestions: Question[] = [
 function primeBanksApi(): void {
   apiGet.mockImplementation((path: string) => {
     if (path === '/api/banks') return Promise.resolve(baseBanks);
+    if (path === '/api/ai/connections') return Promise.resolve({ providers: [] });
+    if (path === '/api/banks/11/import/preview/batch') return Promise.resolve({
+      status: 'ready', completed: 1, total: 1, message: '解析完成',
+      items: [{ index: 7, title: '新题', detail: '详情', source: 'rules', duplicate: false }]
+    });
     const m = path.match(/^\/api\/banks\/(\d+)\/questions$/);
     if (m) {
       if (Number(m[1]) === 11) return Promise.resolve(baseQuestions);
@@ -231,43 +236,38 @@ describe('BankPage behavior — baseline regression (Task 1)', () => {
   describe('Imports (BNK-02..04, IMP rows)', () => {
     beforeEach(() => {
       primeBanksApi();
-      apiPost.mockImplementation((path: string) => {
-        if (path === '/api/banks/11/import/markdown') return Promise.resolve({ imported: 3, skipped: 0, failed: 0 });
-        if (path === '/api/banks/11/import/json') return Promise.resolve({ imported: 2, skipped: 1, failed: 0 });
-        if (path === '/api/banks/11/import/pdf') return Promise.resolve({ imported: 4, skipped: 0, failed: 0, strategy: 'rules' });
-        return Promise.resolve({});
-      });
+      apiPost.mockResolvedValueOnce({ jobId: 'batch' })
+        .mockResolvedValue({ imported: 1, skipped: 0, failed: 0, errors: [], strategy: 'rules' });
     });
 
-    it('BNK-03 Markdown import via Electron openTextFile → POST /api/banks/{id}/import/markdown', async () => {
-      dialogOpenTextFile.mockResolvedValue({ canceled: false, content: '# 题' });
-      renderBankPage();
-      // Wait until banks load and first bank is auto-selected (selectedId=11).
-      // The Markdown button exists immediately, but the import handler reads
-      // selectedId from closure and warns if not set yet — so we must wait.
-      await waitFor(() => expect(screen.getByText('题库-11', { selector: '.bank-item-title' })).toBeInTheDocument());
-      await waitFor(() => expect(screen.getByRole('button', { name: /导入 Markdown/ })).toBeInTheDocument());
-      fireEvent.click(screen.getByRole('button', { name: /导入 Markdown/ }));
-      await waitFor(() => expect(dialogOpenTextFile).toHaveBeenCalledWith(['md', 'markdown', 'txt']));
-      await waitFor(() => expect(apiPost).toHaveBeenCalledWith('/api/banks/11/import/markdown', { content: '# 题' }));
-    });
-
-    it('BNK-04 JSON import via Electron openTextFile → POST /api/banks/{id}/import/json', async () => {
-      dialogOpenTextFile.mockResolvedValue({ canceled: false, content: '{"questions":[]}' });
-      renderBankPage();
-      await waitFor(() => expect(screen.getByText('题库-11', { selector: '.bank-item-title' })).toBeInTheDocument());
-      await waitFor(() => expect(screen.getByRole('button', { name: /导入 JSON/ })).toBeInTheDocument());
-      fireEvent.click(screen.getByRole('button', { name: /导入 JSON/ }));
-      await waitFor(() => expect(dialogOpenTextFile).toHaveBeenCalledWith(['json']));
-      await waitFor(() => expect(apiPost).toHaveBeenCalledWith('/api/banks/11/import/json', { content: '{"questions":[]}' }));
-    });
-
-    it('BNK-02 PDF import: 导入 PDF button exists', async () => {
-      renderBankPage();
-      await waitFor(() => expect(screen.getByRole('button', { name: /导入 PDF/ })).toBeInTheDocument());
-      // PDF upload goes through a hidden <input type="file">. We do not simulate file selection
-      // (covered by PdfImportButton's own tests); here we only assert wiring presence.
-      expect(screen.getByRole('button', { name: /导入 PDF/ })).toBeInTheDocument();
+    it.each([
+      { label: 'Markdown', format: 'markdown', extensions: ['md', 'markdown', 'txt'], content: '# 题' },
+      { label: 'JSON', format: 'json', extensions: ['json'], content: '{"questions":[]}' },
+      { label: 'PDF', format: 'pdf', extensions: [], content: 'JVBERgD/' }
+    ])('BNK-02..04 $label 仅在确认后写入并刷新题库和题目', async ({ label, format, extensions, content }) => {
+      dialogOpenTextFile.mockResolvedValue({ canceled: false, content });
+      const { container } = renderBankPage();
+      await waitFor(() => expect(screen.getByRole('button', { name: '导入 ' + label })).toBeEnabled());
+      fireEvent.click(screen.getByRole('button', { name: '导入 ' + label }));
+      if (format === 'pdf') {
+        const file = new File([new Uint8Array([37, 80, 68, 70, 0, 255])], 'test.pdf');
+        fireEvent.change(container.querySelector('input[accept*=".pdf"]')!, { target: { files: [file] } });
+      } else {
+        expect(dialogOpenTextFile).toHaveBeenCalledWith(extensions);
+      }
+      expect(await screen.findByText('缺失答案处理方式')).toBeVisible();
+      expect(screen.getByText('保留题目，答案留空（推荐）')).toBeVisible();
+      fireEvent.click(await screen.findByText('仅规则'));
+      expect(apiPost).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByText('开始预览'));
+      await screen.findByText('新题');
+      expect(apiPost.mock.calls).toEqual([['/api/banks/11/import/preview', { format, mode: 'rules', content, allowAi: false }]]);
+      apiGet.mockClear();
+      fireEvent.click(screen.getByText('确认导入（1）'));
+      await screen.findByText('导入完成');
+      expect(apiPost).toHaveBeenLastCalledWith('/api/banks/11/import/preview/batch/confirm', { indices: [7] });
+      expect(apiGet).toHaveBeenCalledWith('/api/banks');
+      expect(apiGet).toHaveBeenCalledWith('/api/banks/11/questions');
     });
   });
 

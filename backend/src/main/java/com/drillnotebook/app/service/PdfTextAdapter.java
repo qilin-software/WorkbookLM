@@ -14,18 +14,23 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class PdfTextAdapter {
-    private static final Pattern QUESTION_NUMBER = Pattern.compile("^\\s*(\\d+)[.、．]\\s*");
-    private static final Pattern OPTION = Pattern.compile("^\\s*([A-Da-d])[.、\\)）]\\s*(.*)$");
+    private static final Pattern QUESTION_NUMBER = Pattern.compile("^\\s*(?:第\\s*)?(\\d{1,9})\\s*(?:[.、．)）]|题[：:]?)\\s*");
+    private static final Pattern OPTION = Pattern.compile("^\\s*([A-Za-z])[.．、\\)）]\\s*(.*)$");
+    // PDF extraction may flatten a whole row (or several questions) onto one line.
+    private static final Pattern INLINE_CHOICE = Pattern.compile("(?<!\\S)([A-H])[)）](?=\\s*\\S)");
+    private static final Pattern NEXT_CHOICE_QUESTION = Pattern.compile("\\h+(?=\\d{1,3}[.．、]\\h*A[)）])");
+    private static final Pattern SECTION = Pattern.compile(
+            "(?i)^(?:[#*]+\\s*)?(?:Part\\s+[IVX]+\\s+(?:Translation|Writing|Reading Comprehension|Listening Comprehension)|Section\\s+[A-C]\\b|Passage\\s+(?:One|Two|Three)\\b|Directions\\s*:|Questions?\\s+\\d+\\s+to\\s+\\d+\\s+are based on|答案\\s*[(（]KEYS|---$)");
+    private static final Pattern INLINE_SECTION = Pattern.compile(
+            "(?i)\\h+(?=(?:Passage\\s+(?:One|Two|Three)\\s+Questions|Part\\s+[IVX]+\\s+(?:Translation|Writing|Reading Comprehension|Listening Comprehension)|Questions\\s+\\d+\\s+to\\s+\\d+\\s+are based on|Section\\s+[A-C]\\s+Directions:))");
+    private static final Pattern READING = Pattern.compile("(?i)Questions\\s+(\\d{1,3})\\s+to\\s+(\\d{1,3})\\s+are based on the following passage[.:]?\\**\\s*");
+
     private static final Pattern ANSWER_MARKER =
-            Pattern.compile("(?:答案|正确答案|答)[：:]\\s*([A-Da-d、,\\s]+)|【答案】\\s*([A-Da-d、,\\s]+)");
-    /** 答案前缀（答案：/正确答案：/答：），用于 ANSWER_MARKER 不命中时回退捕获整段答案文本。 */
-    private static final Pattern ANSWER_PREFIX =
-            Pattern.compile("^\\s*(?:答案|正确答案|答)[：:]\\s*(.*)$");
-    /** 解析前缀（解析：/【解析】/【分析】），命中时既进入解析状态又保留同行内容。 */
+            Pattern.compile("^(?:(?:正确答案|参考答案|答案|答)[：:]|【(?:正确答案|答案)】[：:]?)\\s*(.*)$");
     private static final Pattern ANALYSIS_PREFIX =
             Pattern.compile("^\\s*(?:解析|【解析】|【分析】)[：:]?\\s*(.*)$");
     private static final Pattern REFERENCE_SECTION =
-            Pattern.compile("参考答案|答案及解析|答案与解析|参考答案及解析|参考答案$", Pattern.CASE_INSENSITIVE);
+            Pattern.compile("^\\s*【?(?:参考答案(?:及解析)?|答案及解析|答案与解析)】?[：:]?\\s*$");
 
     public record AdapterResult(
             String markdown,
@@ -35,35 +40,58 @@ public class PdfTextAdapter {
             double confidence
     ) {}
 
+    record Block(int number, String raw, String markdown, boolean answered, boolean choices, boolean reviewRequired) {}
+
+    List<Block> blocks(String rawText) {
+        if (rawText == null || rawText.isBlank()) return List.of();
+        String text = rawText.replace("\r\n", "\n").replace('\r', '\n');
+        Map<Integer, String> references = scanReferenceAnswers(text);
+        List<Block> result = new ArrayList<>();
+        for (ParsedBlock block : splitIntoBlocks(text)) {
+            QuestionFragment.checkCancelled();
+            String answer = block.inlineAnswer != null ? block.inlineAnswer : references.get(block.number);
+            String raw = block.raw.toString().strip();
+            if (block.inlineAnswer == null && answer != null) raw += "\n参考答案：" + answer;
+            if (!block.options.isEmpty() && answer != null) {
+                String[] pieces = answer.split("\\s{2,}", 2);
+                answer = cleanAnswer(pieces[0]);
+                if (pieces.length == 2) block.analysisLines.add(0, pieces[1]);
+            }
+            boolean noStem = block.stem.isBlank() && block.options.size() >= 2;
+            if (noStem) block.stem = "第 " + block.number + " 题（原文仅有选项，需结合听力或原题作答）";
+            if (!block.passage.isBlank()) block.stem += "\n\n【阅读材料】\n" + block.passage;
+            String type = inferType(block.options, answer);
+            result.add(new Block(block.number, raw, formatQuestion(block, type, answer),
+                    answer != null && !answer.isBlank(), block.options.size() >= 2, noStem || block.reviewRequired));
+        }
+        return result;
+    }
+
     public AdapterResult adapt(String rawText) {
-        if (rawText == null || rawText.isBlank()) {
-            return new AdapterResult("", 0, 0, 0, 0.0);
-        }
-        String normalized = rawText.replace("\r\n", "\n").replace('\r', '\n');
-        Map<Integer, String> referenceAnswers = scanReferenceAnswers(normalized);
-        List<ParsedBlock> blocks = splitIntoBlocks(normalized, referenceAnswers);
-        if (blocks.isEmpty()) {
-            return new AdapterResult("", 0, 0, 0, 0.0);
-        }
+        List<Block> blocks = blocks(rawText);
         List<String> markdownParts = new ArrayList<>();
         int completeFrontmatter = 0;
         int validOptions = 0;
-        for (ParsedBlock block : blocks) {
-            String answer = block.inlineAnswer != null ? block.inlineAnswer : referenceAnswers.get(block.number);
-            String type = inferType(block.options, answer);
-            if (type != null && answer != null && !answer.isBlank()) completeFrontmatter++;
-            if (block.options.size() >= 2) validOptions++;
-            markdownParts.add(formatQuestion(block, type, answer));
+        for (Block block : blocks) {
+            if (block.answered()) completeFrontmatter++;
+            if (block.choices()) validOptions++;
+            markdownParts.add(block.markdown());
         }
         String markdown = String.join("\n", markdownParts);
         double confidence = computeConfidence(blocks.size(), completeFrontmatter, validOptions);
         return new AdapterResult(markdown, blocks.size(), completeFrontmatter, validOptions, confidence);
     }
 
-    private List<ParsedBlock> splitIntoBlocks(String text, Map<Integer, String> referenceAnswers) {
+    private List<ParsedBlock> splitIntoBlocks(String text) {
         List<ParsedBlock> blocks = new ArrayList<>();
-        String[] lines = text.split("\n");
+        String normalized = NEXT_CHOICE_QUESTION.matcher(text).replaceAll("\n");
+        normalized = INLINE_SECTION.matcher(normalized).replaceAll("\n");
+        String[] lines = normalized.split("\n");
         ParsedBlock current = null;
+        int from = -1, to = -1;
+        StringBuilder passage = new StringBuilder();
+        boolean collect = false;
+        boolean matching = false;
         boolean inReferenceSection = false;
         for (String line : lines) {
             if (REFERENCE_SECTION.matcher(line).find()) {
@@ -72,47 +100,50 @@ public class PdfTextAdapter {
                 continue;
             }
             if (inReferenceSection) continue;
+            String heading = line.strip();
+            if (SECTION.matcher(heading).find()) {
+                if (current != null) { blocks.add(current); current = null; }
+                passage.setLength(0);
+                from = to = -1;
+                Matcher reading = READING.matcher(heading);
+                collect = reading.find();
+                matching = false;
+                if (collect) {
+                    from = Integer.parseInt(reading.group(1));
+                    to = Integer.parseInt(reading.group(2));
+                    passage.append(heading.substring(reading.end()));
+                }
+                continue;
+            }
+            if (heading.matches("(?i)\\**Statements:\\**")) matching = true;
             Matcher numberMatcher = QUESTION_NUMBER.matcher(line);
             if (numberMatcher.find()) {
                 if (current != null) blocks.add(current);
                 int number = Integer.parseInt(numberMatcher.group(1));
                 String stem = line.substring(numberMatcher.end()).trim();
-                current = new ParsedBlock(number, stem);
+                collect = false;
+                current = new ParsedBlock(number, "");
+                if (number >= from && number <= to) current.passage = passage.toString().strip();
+                current.reviewRequired = matching;
+                appendContent(current, stem);
+                current.raw.append(line).append('\n');
+            } else if (collect) {
+                if (!heading.isBlank()) passage.append('\n').append(heading);
             } else if (current != null) {
-                Matcher answerMatcher = ANSWER_MARKER.matcher(line);
-                if (answerMatcher.find()) {
-                    String answer = answerMatcher.group(1) != null ? answerMatcher.group(1) : answerMatcher.group(2);
-                    current.inlineAnswer = cleanAnswer(answer);
+                current.raw.append(line).append('\n');
+                String clean = line.strip();
+                Matcher answer = ANSWER_MARKER.matcher(clean);
+                Matcher analysis = ANALYSIS_PREFIX.matcher(clean);
+
+                if (answer.matches()) {
+                    current.inlineAnswer = answer.group(1).strip();
+                } else if (analysis.matches()) {
+                    current.inAnalysis = true;
+                    current.analysisLines.add(analysis.group(1).strip());
+                } else if (current.inAnalysis) {
+                    current.analysisLines.add(clean);
                 } else {
-                    Matcher prefixMatcher = ANSWER_PREFIX.matcher(line);
-                    if (prefixMatcher.find()) {
-                        String answer = prefixMatcher.group(1).trim();
-                        if (!answer.isBlank()) current.inlineAnswer = answer;
-                    } else if (line.contains("解析") || line.contains("【解析】") || line.contains("【分析】")) {
-                        current.inAnalysis = true;
-                        Matcher analysisMatcher = ANALYSIS_PREFIX.matcher(line);
-                        if (analysisMatcher.find()) {
-                            String content = analysisMatcher.group(1).trim();
-                            if (!content.isBlank()) current.analysisLines.add(content);
-                        }
-                    } else if (current.inAnalysis) {
-                        if (!line.isBlank()) current.analysisLines.add(line.trim());
-                    } else {
-                        Matcher optionMatcher = OPTION.matcher(line);
-                        if (optionMatcher.find()) {
-                            Map<String, String> option = new LinkedHashMap<>();
-                            option.put("key", optionMatcher.group(1).toUpperCase());
-                            option.put("text", optionMatcher.group(2).trim());
-                            current.options.add(option);
-                        } else if (!line.isBlank()) {
-                            if (current.options.isEmpty()) {
-                                current.stem += "\n" + line.trim();
-                            } else {
-                                Map<String, String> last = current.options.get(current.options.size() - 1);
-                                last.put("text", last.get("text") + " " + line.trim());
-                            }
-                        }
-                    }
+                    appendContent(current, clean);
                 }
             }
         }
@@ -120,9 +151,51 @@ public class PdfTextAdapter {
         return blocks;
     }
 
+    private static void appendContent(ParsedBlock block, String line) {
+        if (line.isBlank()) return;
+        Matcher marker = INLINE_CHOICE.matcher(line);
+        int start = 0;
+        int expected = block.options.size();
+        while (marker.find()) {
+            if (marker.group(1).charAt(0) != 'A' + expected) continue;
+            if (expected == 0 && marker.start() > 0 && !line.matches(".*\\sB[)）].*")) {
+                if (!line.substring(0, marker.start()).strip().matches(".*[?？:：]$")) continue;
+            }
+            if (marker.start() > start) appendText(block, line.substring(start, marker.start()).strip());
+            addOption(block, marker.group(1), "");
+            start = marker.end();
+            expected++;
+        }
+        if (start > 0) {
+            appendText(block, line.substring(start).strip());
+        } else {
+            Matcher option = OPTION.matcher(line);
+            if (option.matches()) addOption(block, option.group(1).toUpperCase(), option.group(2).strip());
+            else appendText(block, line);
+        }
+    }
+
+    private static void addOption(ParsedBlock block, String key, String text) {
+        Map<String, String> item = new LinkedHashMap<>();
+        item.put("key", key);
+        item.put("text", text);
+        block.options.add(item);
+    }
+
+    private static void appendText(ParsedBlock block, String text) {
+        if (text.isEmpty()) return;
+        if (block.options.isEmpty()) block.stem += (block.stem.isEmpty() ? "" : "\n") + text;
+        else {
+            var last = block.options.get(block.options.size() - 1);
+            last.put("text", (last.get("text") + " " + text).strip());
+        }
+    }
+
     private Map<Integer, String> scanReferenceAnswers(String text) {
         Map<Integer, String> answerMap = new LinkedHashMap<>();
-        String[] lines = text.split("\n");
+        String normalized = NEXT_CHOICE_QUESTION.matcher(text).replaceAll("\n");
+        normalized = INLINE_SECTION.matcher(normalized).replaceAll("\n");
+        String[] lines = normalized.split("\n");
         boolean inReferenceSection = false;
         for (String line : lines) {
             if (REFERENCE_SECTION.matcher(line).find()) {
@@ -135,15 +208,8 @@ public class PdfTextAdapter {
                     int number = Integer.parseInt(numberMatcher.group(1));
                     String rest = line.substring(numberMatcher.end()).trim();
                     Matcher answerMatcher = ANSWER_MARKER.matcher(rest);
-                    if (answerMatcher.find()) {
-                        String answer = answerMatcher.group(1) != null ? answerMatcher.group(1) : answerMatcher.group(2);
-                        answerMap.put(number, cleanAnswer(answer));
-                    } else {
-                        Matcher letterMatcher = Pattern.compile("^([A-Da-d])").matcher(rest);
-                        if (letterMatcher.find()) {
-                            answerMap.put(number, letterMatcher.group(1).toUpperCase());
-                        }
-                    }
+                    String answer = answerMatcher.matches() ? answerMatcher.group(1) : rest;
+                    if (!answer.isBlank()) answerMap.put(number, answer.strip());
                 }
             }
         }
@@ -151,7 +217,7 @@ public class PdfTextAdapter {
     }
 
     private String inferType(List<Map<String, String>> options, String answer) {
-        if (options != null && options.size() >= 2) {
+        if (options != null && !options.isEmpty()) {
             if (answer == null) return "single";
             if (answer.contains(",") || answer.contains("、")) return "multiple";
             return "single";
@@ -159,7 +225,7 @@ public class PdfTextAdapter {
         if (answer == null || answer.isBlank()) return "essay";
         String lower = answer.toLowerCase();
         if (lower.equals("true") || lower.equals("false") || lower.equals("t") || lower.equals("f")
-                || answer.equals("对") || answer.equals("错") || answer.equals("是") || answer.equals("否")) {
+                || answer.equals("正确") || answer.equals("错误") || answer.equals("对") || answer.equals("错") || answer.equals("是") || answer.equals("否")) {
             return "true_false";
         }
         return "fill";
@@ -188,7 +254,7 @@ public class PdfTextAdapter {
 
     private static String cleanAnswer(String answer) {
         if (answer == null) return null;
-        return answer.replaceAll("[\\s、]", ",").replaceAll(",,+", ",").toUpperCase();
+        return answer.strip().replaceAll("[\\s，、,]+", ",").toUpperCase();
     }
 
     private static double computeConfidence(int total, int completeFrontmatter, int validOptions) {
@@ -200,11 +266,14 @@ public class PdfTextAdapter {
 
     private static class ParsedBlock {
         final int number;
+        final StringBuilder raw = new StringBuilder();
         String stem;
         final List<Map<String, String>> options = new ArrayList<>();
         String inlineAnswer;
         final List<String> analysisLines = new ArrayList<>();
         boolean inAnalysis;
+        boolean reviewRequired;
+        String passage = "";
 
         ParsedBlock(int number, String stem) {
             this.number = number;

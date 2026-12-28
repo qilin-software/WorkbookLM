@@ -531,6 +531,7 @@ button, input, textarea, select { font: inherit; }
 .palette-item:hover { border-color: var(--accent-border-2); color: var(--accent); }
 .palette-item.current { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); font-weight: 700; box-shadow: 0 0 0 2px var(--accent-glow); }
 .palette-item.answered, .palette-item.known { border-color: var(--success-border); color: var(--success-text); background: var(--success-soft); }
+.palette-item.ungraded { background: var(--line); }
 .palette-item.wrong { border-color: var(--danger-border); color: var(--danger); background: var(--danger-soft); }
 .palette-item.current.answered, .palette-item.current.known { border-color: var(--success); box-shadow: 0 0 0 2px color-mix(in srgb, var(--success) 24%, transparent); }
 .palette-item.current.wrong { border-color: var(--danger); box-shadow: 0 0 0 2px color-mix(in srgb, var(--danger) 24%, transparent); }

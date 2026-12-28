@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isAnswerCorrect, normalizeAnswer, questionTypeLabel, questionTypeColor } from './quiz';
+import { displayAnswer, isAnswerCorrect, normalizeAnswer, questionTypeLabel, questionTypeColor } from './quiz';
 
 describe('quiz grading helpers', () => {
   it('normalizes multi-select answers as an order-independent set', () => {
@@ -21,6 +21,15 @@ describe('quiz grading helpers', () => {
   it('grades fill case-insensitively', () => {
     expect(isAnswerCorrect('fill', 'Hello', 'hello')).toBe(true);
     expect(isAnswerCorrect('fill', 'world', 'earth')).toBe(false);
+  });
+
+  it('keeps missing keys ungraded even when both strings are empty', () => {
+    for (const type of ['single', 'multiple', 'fill', 'true_false'] as const) {
+      expect(isAnswerCorrect(type, 'A', '  ')).toBeNull();
+      expect(isAnswerCorrect(type, '', null)).toBeNull();
+      expect(displayAnswer(type, '  ')).toBe('');
+    }
+    expect(displayAnswer('true_false', 'false')).toBe('错误');
   });
 
   it('does not deterministically grade essay', () => {

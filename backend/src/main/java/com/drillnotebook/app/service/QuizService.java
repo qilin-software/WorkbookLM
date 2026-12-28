@@ -92,10 +92,14 @@ public class QuizService {
             }
         } else {
             correct = QuestionTypeRules.deterministicCorrect(question.type, userAnswer, question.answer);
+            if (correct == null) {
+                gradingStatus = "ungraded";
+                grading = Map.of("version", 1, "available", false, "message", "作答已保存，本题暂无标准答案，不计对错。");
+            }
         }
         questions.recordAnswer(questionId, userAnswer, correct, body.get("timeSpent") == null ? 0 : Integer.parseInt(String.valueOf(body.get("timeSpent"))), sessionId, gradingStatus, grading);
         Map<String, Object> response = new LinkedHashMap<>();
-        response.put("isCorrect", correct); response.put("correctAnswer", question.answer == null ? "" : question.answer); response.put("analysis", question.analysis == null ? "" : question.analysis);
+        response.put("isCorrect", correct); response.put("correctAnswer", question.answer == null || question.answer.isBlank() ? "" : question.answer); response.put("analysis", question.analysis == null ? "" : question.analysis);
         response.put("gradingStatus", gradingStatus); response.put("grading", grading);
         return response;
     }

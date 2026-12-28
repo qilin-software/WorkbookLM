@@ -35,18 +35,9 @@ class QuestionImportServiceTest {
         MarkdownQuestionParser.ParsedQuestion item = parser.parse(source).get(0);
         repository.insert(bankId, item.type(), item.stem(), repository.optionsJson(item.options()), item.answer(), item.analysis(), item.difficulty(), repository.tagsJson(item.tags()), item.chapter(), item.groupId(), item.orderInGroup(), QuestionImportService.legacyHash(item));
 
-        ImportOrchestrator realOrchestrator = new ImportOrchestrator();
-        QuestionMarkdownRuleStrategy realMdRule = new QuestionMarkdownRuleStrategy(parser);
-        ExportMarkdownRuleStrategy realExportRule = new ExportMarkdownRuleStrategy(new ExportMarkdownParser());
-
-        QuestionImportService service = new QuestionImportService(
-                parser, new JsonQuestionParser(new ObjectMapper()), repository,
-                realOrchestrator,
-                realMdRule,
-                realExportRule,
-                mock(QuestionMarkdownAiStrategy.class),
-                mock(QuestionJsonRuleStrategy.class),
-                mock(QuestionJsonAiStrategy.class));
+        QuestionImportService service = new QuestionImportService(repository,
+                new SmartQuestionParser(parser, new ExportMarkdownParser(), new JsonQuestionParser(new ObjectMapper()),
+                        new PdfTextExtractor(), new PdfTextAdapter(), mock(AiService.class)));
 
         QuestionImportService.ImportResult result = service.importMarkdown(bankId, source);
 
@@ -68,7 +59,7 @@ class QuestionImportServiceTest {
         QuestionRepository repository = new QuestionRepository(jdbc, new ObjectMapper());
         MarkdownQuestionParser parser = new MarkdownQuestionParser();
 
-        // 导出格式：旧 MarkdownQuestionParser 会失败（无 frontmatter），走 ExportMarkdownRuleStrategy 兜底
+        // 导出格式：直接识别无 frontmatter 的导出格式，不调用模型
         String source = """
                 # 我的题库
 
@@ -88,18 +79,9 @@ class QuestionImportServiceTest {
                 Java 使用 class 关键字声明类。
                 """;
 
-        ImportOrchestrator realOrchestrator = new ImportOrchestrator();
-        QuestionMarkdownRuleStrategy realMdRule = new QuestionMarkdownRuleStrategy(parser);
-        ExportMarkdownRuleStrategy realExportRule = new ExportMarkdownRuleStrategy(new ExportMarkdownParser());
-
-        QuestionImportService service = new QuestionImportService(
-                parser, new JsonQuestionParser(new ObjectMapper()), repository,
-                realOrchestrator,
-                realMdRule,
-                realExportRule,
-                mock(QuestionMarkdownAiStrategy.class),
-                mock(QuestionJsonRuleStrategy.class),
-                mock(QuestionJsonAiStrategy.class));
+        QuestionImportService service = new QuestionImportService(repository,
+                new SmartQuestionParser(parser, new ExportMarkdownParser(), new JsonQuestionParser(new ObjectMapper()),
+                        new PdfTextExtractor(), new PdfTextAdapter(), mock(AiService.class)));
 
         QuestionImportService.ImportResult result = service.importMarkdown(bankId, source);
 
