@@ -13,7 +13,7 @@
  *   避免改绑「打开 AI 助手」时旧绑定把侧栏一起唤出。
  */
 
-export type ShortcutScope = 'global' | 'quiz' | 'memorize' | 'knowledgeCard' | 'editor' | 'bank' | 'notebook' | 'ai' | 'aiWindow';
+export type ShortcutScope = 'global' | 'quiz' | 'knowledgeStudy' | 'memorize' | 'knowledgeCard' | 'editor' | 'bank' | 'notebook' | 'ai' | 'aiWindow';
 
 export interface ShortcutScopeMeta {
   id: ShortcutScope;
@@ -26,8 +26,9 @@ export interface ShortcutScopeMeta {
 
 export const SHORTCUT_SCOPES: ShortcutScopeMeta[] = [
   { id: 'global', label: '全局', description: '任意页面生效。', plainKeys: false },
-  { id: 'quiz', label: '刷题', description: '答题时生效；数字键选选项固定。', plainKeys: true },
+  { id: 'quiz', label: '刷题', description: '方向键默认按题号网格移动，清空绑定即可关闭。', plainKeys: true },
   { id: 'memorize', label: '背诵', description: '背题与背知识点会话中生效。', plainKeys: true },
+  { id: 'knowledgeStudy', label: '背知识点', description: '仅背知识点时生效。', plainKeys: true },
   { id: 'knowledgeCard', label: '知识卡片全屏', description: '知识点全屏阅读时生效。', plainKeys: true },
   { id: 'editor', label: '笔记编辑器', description: '笔记页面内生效。', plainKeys: false },
   { id: 'bank', label: '题库', description: '题库列表项选中时生效。', plainKeys: true },
@@ -37,6 +38,8 @@ export const SHORTCUT_SCOPES: ShortcutScopeMeta[] = [
 ];
 
 export type ShortcutAction =
+  | 'quizGridUp' | 'quizGridDown' | 'quizGridLeft' | 'quizGridRight' | 'memorizeGridUp' | 'memorizeGridDown' | 'memorizeGridLeft' | 'memorizeGridRight' | 'quizOption1' | 'quizOption2' | 'quizOption3' | 'quizOption4' | 'quizOption5' | 'quizOption6' | 'quizOption7' | 'quizOption8' | 'quizOption9' | 'pointPrev' | 'pointNext' | 'pointFinish' | 'aiSteer' | 'kcFindNext' | 'kcFindPrev'
+  | 'pointGridUp' | 'pointGridDown' | 'pointGridLeft' | 'pointGridRight'
   | 'toggleAi' | 'toggleTheme' | 'openSettings'
   | 'quizSubmit' | 'quizNext' | 'quizPrev' | 'quizJump'
   | 'memorizeReveal' | 'memorizeAgain' | 'memorizeKnown' | 'memorizeNext' | 'memorizePrev' | 'memorizeJump'
@@ -67,14 +70,41 @@ export const SHORTCUT_ACTIONS: ShortcutActionMeta[] = [
   { id: 'toggleTheme', scope: 'global', label: '切换深浅主题', description: '明暗主题一键互换。', defaults: [] },
   { id: 'openSettings', scope: 'global', label: '打开设置', description: '直达设置页。', defaults: [] },
   { id: 'quizSubmit', scope: 'quiz', phase: 'answering', label: '提交答案', description: '作答中生效。', defaults: ['Enter', 'Ctrl+S'] },
-  { id: 'quizNext', scope: 'quiz', phase: 'reviewing', label: '下一题', description: '切换下一题（Enter 在提交后生效）。', defaults: ['Enter', 'ArrowRight', 'PageDown', 'N'] },
-  { id: 'quizPrev', scope: 'quiz', label: '上一题', description: '', defaults: ['ArrowLeft', 'PageUp', 'P'] },
+  { id: 'quizNext', scope: 'quiz', phase: 'reviewing', label: '下一题', description: '切换下一题（Enter 在提交后生效）。', defaults: ['Enter', 'PageDown', 'N'] },
+  { id: 'quizPrev', scope: 'quiz', label: '上一题', description: '', defaults: ['PageUp', 'P'] },
+  { id: 'quizGridUp', scope: 'quiz', label: '向上选题（网格）', description: '', defaults: ['ArrowUp'] },
+  { id: 'quizGridDown', scope: 'quiz', label: '向下选题（网格）', description: '', defaults: ['ArrowDown'] },
+  { id: 'quizGridLeft', scope: 'quiz', label: '向左选题（网格）', description: '', defaults: ['ArrowLeft'] },
+  { id: 'quizGridRight', scope: 'quiz', label: '向右选题（网格）', description: '', defaults: ['ArrowRight'] },
+  { id: 'memorizeGridUp', scope: 'memorize', label: '向上选题（网格）', description: '', defaults: ['ArrowUp'] },
+  { id: 'memorizeGridDown', scope: 'memorize', label: '向下选题（网格）', description: '', defaults: ['ArrowDown'] },
+  { id: 'memorizeGridLeft', scope: 'memorize', label: '向左选题（网格）', description: '', defaults: ['ArrowLeft'] },
+  { id: 'memorizeGridRight', scope: 'memorize', label: '向右选题（网格）', description: '', defaults: ['ArrowRight'] },
+  { id: 'quizOption1', scope: 'quiz', label: '选择第 1 个选项', description: '', defaults: ['1'] },
+  { id: 'quizOption2', scope: 'quiz', label: '选择第 2 个选项', description: '', defaults: ['2'] },
+  { id: 'quizOption3', scope: 'quiz', label: '选择第 3 个选项', description: '', defaults: ['3'] },
+  { id: 'quizOption4', scope: 'quiz', label: '选择第 4 个选项', description: '', defaults: ['4'] },
+  { id: 'quizOption5', scope: 'quiz', label: '选择第 5 个选项', description: '', defaults: ['5'] },
+  { id: 'quizOption6', scope: 'quiz', label: '选择第 6 个选项', description: '', defaults: ['6'] },
+  { id: 'quizOption7', scope: 'quiz', label: '选择第 7 个选项', description: '', defaults: ['7'] },
+  { id: 'quizOption8', scope: 'quiz', label: '选择第 8 个选项', description: '', defaults: ['8'] },
+  { id: 'quizOption9', scope: 'quiz', label: '选择第 9 个选项', description: '', defaults: ['9'] },
+  { id: 'pointGridUp', scope: 'knowledgeStudy', label: '向上移动（网格）', description: '', defaults: ['ArrowUp'] },
+  { id: 'pointGridDown', scope: 'knowledgeStudy', label: '向下移动（网格）', description: '', defaults: ['ArrowDown'] },
+  { id: 'pointGridLeft', scope: 'knowledgeStudy', label: '向左移动（网格）', description: '', defaults: ['ArrowLeft'] },
+  { id: 'pointGridRight', scope: 'knowledgeStudy', label: '向右移动（网格）', description: '', defaults: ['ArrowRight'], phase: 'moving' },
+  { id: 'pointPrev', scope: 'knowledgeStudy', label: '上一个知识点', description: '', defaults: ['PageUp', 'P'] },
+  { id: 'pointNext', scope: 'knowledgeStudy', label: '下一个知识点', description: '', defaults: ['Enter', 'PageDown', 'N'], phase: 'moving' },
+  { id: 'pointFinish', scope: 'knowledgeStudy', label: '结束背诵（最后一个知识点）', description: '', defaults: ['ArrowRight'], phase: 'last' },
+  { id: 'aiSteer', scope: 'ai', label: '回复中插入指令', description: '', defaults: ['Ctrl+Enter'] },
+  { id: 'kcFindNext', scope: 'knowledgeCard', label: '下一个搜索结果', description: '', defaults: ['Enter'] },
+  { id: 'kcFindPrev', scope: 'knowledgeCard', label: '上一个搜索结果', description: '', defaults: ['Shift+Enter'] },
   { id: 'quizJump', scope: 'quiz', label: '按题号跳转', description: '打开题号输入框并跳转。', defaults: ['Ctrl+G'] },
   { id: 'memorizeReveal', scope: 'memorize', phase: 'unrated', label: '显示答案 / 内容', description: '评分前生效；与评分后的 Enter 下一项分阶段复用。', defaults: ['Enter'] },
   { id: 'memorizeAgain', scope: 'memorize', phase: 'unrated', label: '标记不会', description: '内容显示后、评分前生效。', defaults: ['1'] },
   { id: 'memorizeKnown', scope: 'memorize', phase: 'unrated', label: '标记会', description: '内容显示后、评分前生效。', defaults: ['2'] },
-  { id: 'memorizeNext', scope: 'memorize', phase: 'rated', label: '下一题 / 下一个知识点', description: 'Enter 在评分后生效。', defaults: ['Enter', 'ArrowRight', 'PageDown', 'N'] },
-  { id: 'memorizePrev', scope: 'memorize', label: '上一题 / 上一个知识点', description: '', defaults: ['ArrowLeft', 'PageUp', 'P'] },
+  { id: 'memorizeNext', scope: 'memorize', phase: 'rated', label: '下一题（背题）', description: 'Enter 在评分后生效。', defaults: ['Enter', 'PageDown', 'N'] },
+  { id: 'memorizePrev', scope: 'memorize', label: '上一题（背题）', description: '', defaults: ['PageUp', 'P'] },
   { id: 'memorizeJump', scope: 'memorize', label: '按题号跳转', description: '背题时打开题号输入框并跳转。', defaults: ['Ctrl+G'] },
   { id: 'kcSearch', scope: 'knowledgeCard', label: '搜索大纲与正文', description: '', defaults: ['Ctrl+F'] },
   { id: 'kcToggleOutline', scope: 'knowledgeCard', label: '折叠 / 展开大纲', description: '搜索框打开时不生效。', defaults: ['T'] },
@@ -326,7 +356,44 @@ export function readShortcutConfig(): ShortcutConfig {
   try {
     const raw = localStorage.getItem(LS_SHORTCUTS);
     if (!raw) return defaultShortcutConfig();
-    return normalizeShortcutConfig(JSON.parse(raw));
+    const stored: unknown = JSON.parse(raw);
+    const config = normalizeShortcutConfig(stored);
+    if (!isRecord(stored)) return config;
+    // 旧版共用背题和背知识点导航。只迁移旧默认值，优先保留用户自定义或清空的绑定。
+    if (!('pointNext' in stored)) {
+      if ('memorizeNext' in stored) config.pointNext = [...config.memorizeNext];
+      if ('memorizePrev' in stored) config.pointPrev = [...config.memorizePrev];
+      if ('memorizeNext' in stored && !config.pointNext.includes('ArrowRight')) config.pointFinish = [];
+      for (const scope of ['quiz', 'memorize'] as const) {
+        const prev = `${scope}Prev` as const;
+        const next = `${scope}Next` as const;
+        if (sameBindings(config[prev], ['ArrowLeft', 'PageUp', 'P'])) config[prev] = ['PageUp', 'P'];
+        if (sameBindings(config[next], ['Enter', 'ArrowRight', 'PageDown', 'N'])) config[next] = ['Enter', 'PageDown', 'N'];
+      }
+      for (const action of SHORTCUT_ACTIONS) {
+        if (action.id in stored || !/Grid|^quizOption|^aiSteer|^kcFind|^point/.test(action.id)) continue;
+        config[action.id] = config[action.id].filter(key => !SHORTCUT_ACTIONS.some(other =>
+          other.id in stored && scopesOverlap(action, other) && config[other.id].includes(key)
+          && !(action.id === 'pointNext' && other.id === 'memorizeReveal')));
+      }
+    }
+    // 从顺序导航迁移：只拆分旧默认左右键，保留自定义和已清空的绑定。
+    if (!('pointGridRight' in stored)) {
+      for (const [action, grid, arrow] of [
+        ['pointPrev', 'pointGridLeft', 'ArrowLeft'],
+        ['pointNext', 'pointGridRight', 'ArrowRight']
+      ] as const) {
+        if (sameBindings(config[action], [arrow, ...shortcutActionMeta(action).defaults])) {
+          config[action] = config[action].filter(key => key !== arrow);
+        } else if (action in stored || (action === 'pointPrev' ? 'memorizePrev' : 'memorizeNext') in stored) {
+          config[grid] = [];
+        }
+      }
+      for (const id of ['pointGridUp', 'pointGridDown', 'pointGridLeft', 'pointGridRight'] as const) {
+        if (!(id in stored) && findShortcutConflicts(config)[id]) config[id] = [];
+      }
+    }
+    return config;
   } catch {
     return defaultShortcutConfig();
   }
@@ -341,7 +408,7 @@ export function writeShortcutConfig(config: ShortcutConfig): void {
 }
 
 function sameBindings(a: readonly string[], b: readonly string[]): boolean {
-  return a.length === b.length && [...a].sort().join(' ') === [...b].sort().join(' ');
+  return a.length === b.length && [...a].sort().join('\0') === [...b].sort().join('\0');
 }
 
 export function isActionDefault(action: ShortcutAction, config: ShortcutConfig): boolean {
@@ -357,7 +424,12 @@ export function isDefaultShortcutConfig(config: ShortcutConfig): boolean {
 /** 两个动作是否会在同一时机被同一按键触发。 */
 function scopesOverlap(a: ShortcutActionMeta, b: ShortcutActionMeta): boolean {
   if (a.scope === 'global' || b.scope === 'global') return true;
-  if (a.scope !== b.scope) return false;
+  if (a.scope !== b.scope) {
+    const shared = ['memorizeReveal', 'memorizeAgain', 'memorizeKnown'];
+    const point = a.scope === 'knowledgeStudy' ? a : b.scope === 'knowledgeStudy' ? b : null;
+    const other = point === a ? b : a;
+    return !!point && shared.includes(other.id) && !(point.id === 'pointNext' && other.id === 'memorizeReveal');
+  }
   return !a.phase || !b.phase || a.phase === b.phase;
 }
 

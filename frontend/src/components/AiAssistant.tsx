@@ -1625,7 +1625,7 @@ export function AiAssistant(): JSX.Element {
                 if (matchesAny(event, useUiStore.getState().shortcutConfig.aiSend)) {
                   event.preventDefault();
                   send();
-                } else if (streaming && event.key === 'Enter' && event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey) {
+                } else if (streaming && matchesAny(event, useUiStore.getState().shortcutConfig.aiSteer)) {
                   event.preventDefault();
                   if (!queue.data?.editingId) void submitMessage('steer');
                 }

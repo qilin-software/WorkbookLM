@@ -26,7 +26,7 @@ import { useRegisterPageContext } from '../hooks/useRegisterPageContext';
 import { questionsToMarkdown } from '../lib/aiContext';
 import { clearStudyProgress, loadStudyProgress, saveStudyProgress } from '../lib/practiceProgress';
 import { describeAccelerator, describeAccelerators, resolveShortcutAction } from '../lib/shortcuts';
-import { gridNeighborIndex } from '../lib/questionNavigation';
+import { gridDirection, gridHints, gridNeighborIndex } from '../lib/questionNavigation';
 import { useUiStore } from '../stores/uiStore';
 
 export function QuestionStudyPage({ contextActive = true }: { contextActive?: boolean } = {}): JSX.Element {
@@ -70,24 +70,21 @@ export function QuestionStudyPage({ contextActive = true }: { contextActive?: bo
     () => new Map(initialProgress?.submittedRatings ?? [])
   );
   const shortcutConfig = useUiStore((state) => state.shortcutConfig);
-  const questionNavigationMode = useUiStore((state) => state.questionNavigationMode);
   const [jumpDialogVisible, setJumpDialogVisible] = useState(false);
   const shortcutHint = useMemo(() => {
     const parts: string[] = [];
     if (shortcutConfig.memorizeReveal.length) parts.push(`${describeAccelerators(shortcutConfig.memorizeReveal, '/')} 显示答案 / 内容`);
     if (shortcutConfig.memorizeAgain.length) parts.push(`${describeAccelerators(shortcutConfig.memorizeAgain, '/')} 不会`);
     if (shortcutConfig.memorizeKnown.length) parts.push(`${describeAccelerators(shortcutConfig.memorizeKnown, '/')} 会`);
-    const gridArrows = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
-    const prevKeys = questionNavigationMode === 'grid' ? shortcutConfig.memorizePrev.filter((key) => !gridArrows.includes(key)) : shortcutConfig.memorizePrev;
-    const nextKeys = shortcutConfig.memorizeNext.filter((key) => !shortcutConfig.memorizeReveal.includes(key)
-      && (questionNavigationMode !== 'grid' || !gridArrows.includes(key)));
+    const prevKeys = shortcutConfig.memorizePrev;
+    const nextKeys = shortcutConfig.memorizeNext.filter(key => !shortcutConfig.memorizeReveal.includes(key));
     if (prevKeys.length) parts.push(`${describeAccelerators(prevKeys, '/')} 上一个`);
     if (nextKeys.length) parts.push(`${describeAccelerators(nextKeys, '/')} 下一个`);
-    if (questionNavigationMode === 'grid') parts.push('方向键按网格移动');
+    parts.push(...gridHints(shortcutConfig, 'memorize'));
     if (shortcutConfig.memorizeJump.length) parts.push(`${describeAccelerators(shortcutConfig.memorizeJump, '/')} 按题号跳转`);
     const ai = shortcutConfig.toggleAi[0];
     return `${parts.join('，')}${ai ? ` · ${describeAccelerator(ai)} AI` : ''}`;
-  }, [shortcutConfig, questionNavigationMode]);
+  }, [shortcutConfig]);
   const selectionBank = useRef<number>();
   const selectionInitialized = useRef(false);
   /** 记忆勾选已套用的题库：必须是 state，套用同值时 ref 门闩会让写入器不再运行。 */
@@ -268,14 +265,15 @@ export function QuestionStudyPage({ contextActive = true }: { contextActive?: bo
   };
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (!contextActive || !sessionIds?.length || !question || !currentEntry) return;
+      if (!contextActive || jumpDialogVisible || event.isComposing || !sessionIds?.length || !question || !currentEntry) return;
       const target = event.target;
       if (target instanceof HTMLElement && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable)) return;
       if (target instanceof HTMLElement && target.tagName === 'BUTTON' && (event.key === 'Enter' || event.key === ' ')) return;
 
-      if (questionNavigationMode === 'grid' && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) {
+      const direction = gridDirection(event, shortcutConfig, 'memorize');
+      if (direction) {
         event.preventDefault();
-        const nextIndex = gridNeighborIndex(index, event.key as 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight', curveQueue.length);
+        const nextIndex = gridNeighborIndex(index, direction, curveQueue.length, curveQueue);
         if (nextIndex !== null) jump(nextIndex);
         return;
       }

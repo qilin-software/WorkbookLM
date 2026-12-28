@@ -55,7 +55,7 @@ function press(key: string, init?: KeyboardEventInit): void {
 
 beforeEach(() => {
   // store 为模块级单例，逐条用例复位到出厂状态
-  useUiStore.setState({ aiOpen: false, shortcutConfig: defaultShortcutConfig(), outlineSide: 'left', notebookPanelsSwapped: false, questionNavigationMode: 'sequential' });
+  useUiStore.setState({ aiOpen: false, shortcutConfig: defaultShortcutConfig(), outlineSide: 'left', notebookPanelsSwapped: false });
   useUiStore.getState().setThemeMode('light');
   window.location.hash = '';
   vi.restoreAllMocks();
@@ -71,7 +71,7 @@ describe('SettingsPage 常规分区', () => {
     expect(screen.getByText('浅色')).toBeInTheDocument();
     expect(screen.getByText('深色')).toBeInTheDocument();
     expect(screen.getByText('跟随系统')).toBeInTheDocument();
-    expect(document.querySelectorAll('[data-scope]')).toHaveLength(9);
+    expect(document.querySelectorAll('[data-scope]')).toHaveLength(10);
     expect(screen.getByText('AI 助手窗口 · 仅在助手窗口内生效。')).toBeInTheDocument();
     expect(screen.getByText('全局 · 任意页面生效。')).toBeInTheDocument();
     expect(screen.getByText('知识卡片全屏 · 知识点全屏阅读时生效。')).toBeInTheDocument();
@@ -79,7 +79,7 @@ describe('SettingsPage 常规分区', () => {
     expect(chipsIn(shortcutRow('打开 / 关闭 AI 助手'))).toEqual(['Ctrl', 'J']);
     expect(chipsIn(shortcutRow('切换深浅主题'))).toEqual(['未设置']);
     expect(chipsIn(shortcutRow('提交答案'))).toEqual(['Enter', 'Ctrl', 'S']);
-    expect(chipsIn(shortcutRow('上一题'))).toEqual(['←', 'PgUp', 'P']);
+    expect(chipsIn(shortcutRow('上一题'))).toEqual(['PgUp', 'P']);
     expect(chipsIn(shortcutRow('退出全屏'))).toEqual(['Esc']);
     expect(chipsIn(shortcutRow('重命名题库'))).toEqual(['F2']);
     // 题库与笔记本是不同作用域，F2 可以并存不冲突
@@ -88,13 +88,13 @@ describe('SettingsPage 常规分区', () => {
     expect(screen.queryByRole('button', { name: /^恢复默认：/ })).toBeNull();
   });
 
-  it('question navigation mode can switch between sequential and spatial grid and persists', () => {
+  it('网格快捷键可以单独移除', () => {
     renderPage();
-    const row = within(shortcutRow('题号导航方式'));
-    expect(row.getByRole('radio', { name: '前后顺序' })).toBeChecked();
-    fireEvent.click(row.getByRole('radio', { name: '二维网格' }));
-    expect(useUiStore.getState().questionNavigationMode).toBe('grid');
-    expect(localStorage.getItem('ui.questionNavigationMode')).toBe('grid');
+    expect(screen.queryByText('题号导航方式')).toBeNull();
+    const row = screen.getAllByText('向下选题（网格）')[0].closest('.settings-row')!;
+    fireEvent.click(within(row as HTMLElement).getByRole('button', { name: '移除 ↓' }));
+    expect(useUiStore.getState().shortcutConfig.quizGridDown).toEqual([]);
+    expect(useUiStore.getState().shortcutConfig.memorizeGridDown).toEqual(['ArrowDown']);
   });
 
   it('SET-2: choosing 跟随系统 switches theme mode and persists it', () => {
@@ -174,7 +174,7 @@ describe('SettingsPage 常规分区', () => {
     const nextRow = shortcutRow('下一题');
     fireEvent.click(addButton(nextRow));
     press('s', { ctrlKey: true });
-    expect(chipsIn(nextRow)).toEqual(['Enter', '→', 'PgDn', 'N', 'Ctrl', 'S']);
+    expect(chipsIn(nextRow)).toEqual(['Enter', 'PgDn', 'N', 'Ctrl', 'S']);
     expect(useUiStore.getState().shortcutConfig.quizNext).toContain('Ctrl+S');
   });
 
@@ -182,10 +182,10 @@ describe('SettingsPage 常规分区', () => {
     renderPage();
     const row = shortcutRow('上一题');
     fireEvent.click(within(row).getByRole('button', { name: '移除 P' }));
-    expect(chipsIn(row)).toEqual(['←', 'PgUp']);
-    expect(useUiStore.getState().shortcutConfig.quizPrev).toEqual(['ArrowLeft', 'PageUp']);
+    expect(chipsIn(row)).toEqual(['PgUp']);
+    expect(useUiStore.getState().shortcutConfig.quizPrev).toEqual(['PageUp']);
     fireEvent.click(within(row).getByRole('button', { name: '恢复默认：上一题' }));
-    expect(chipsIn(row)).toEqual(['←', 'PgUp', 'P']);
+    expect(chipsIn(row)).toEqual(['PgUp', 'P']);
     expect(within(row).queryByRole('button', { name: /^恢复默认：/ })).toBeNull();
     expect(readShortcutConfig()).toEqual(defaultShortcutConfig());
   });
@@ -235,6 +235,7 @@ describe('SettingsPage 常规分区', () => {
   it('SET-11: AI 发送 only accepts Enter combos', () => {
     const warn = vi.spyOn(Message, 'warning');
     renderPage();
+    fireEvent.click(within(shortcutRow('回复中插入指令')).getByRole('button', { name: '移除 Ctrl+Enter' }));
     const sendRow = shortcutRow('发送消息');
     fireEvent.click(addButton(sendRow));
     press('k', { ctrlKey: true });

@@ -1,18 +1,15 @@
 import { create } from 'zustand';
 import { normalizeShortcutConfig, readShortcutConfig, writeShortcutConfig, type ShortcutConfig } from '../lib/shortcuts';
 import { readBoolPref, writeBoolPref } from '../lib/sessionPrefs';
-import { type QuestionNavigationMode } from '../lib/questionNavigation';
 
 type Theme = 'light' | 'dark';
 /** 主题偏好：system = 跟随系统深浅色，其余为显式指定。 */
 export type ThemeMode = 'light' | 'dark' | 'system';
 export type OutlineSide = 'left' | 'right';
-export type { QuestionNavigationMode } from '../lib/questionNavigation';
 
 const LS_THEME_MODE = 'ui.themeMode';
 const LS_OUTLINE_SIDE = 'ui.outlineSide';
 export const LS_NOTEBOOK_PANELS_SWAPPED = 'ui.notebookPanelsSwapped';
-const LS_QUESTION_NAVIGATION_MODE = 'ui.questionNavigationMode';
 
 export type AiContextKind = 'none' | 'quiz' | 'wrong' | 'note' | 'knowledge' | 'bank' | 'manual' | 'settings' | 'calendar';
 
@@ -52,8 +49,6 @@ interface UiState {
   setOutlineSide: (side: OutlineSide) => void;
   notebookPanelsSwapped: boolean;
   setNotebookPanelsSwapped: (swapped: boolean) => void;
-  questionNavigationMode: QuestionNavigationMode;
-  setQuestionNavigationMode: (mode: QuestionNavigationMode) => void;
 }
 
 /**
@@ -175,13 +170,6 @@ export const useUiStore = create<UiState>((set) => ({
   setOutlineSide: (side) => {
     writeOutlineSide(side);
     set({ outlineSide: side });
-  },
-  questionNavigationMode: (() => {
-    try { return localStorage.getItem(LS_QUESTION_NAVIGATION_MODE) === 'grid' ? 'grid' : 'sequential'; } catch { return 'sequential'; }
-  })(),
-  setQuestionNavigationMode: (mode) => {
-    try { localStorage.setItem(LS_QUESTION_NAVIGATION_MODE, mode); } catch { /* ignore */ }
-    set({ questionNavigationMode: mode });
   },
   notebookPanelsSwapped: readBoolPref(LS_NOTEBOOK_PANELS_SWAPPED, false),
   setNotebookPanelsSwapped: (swapped) => {

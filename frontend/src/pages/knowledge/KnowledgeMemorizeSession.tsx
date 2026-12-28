@@ -1,3 +1,4 @@
+import { gridDirection, gridHints, gridNeighborIndex } from '../../lib/questionNavigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Divider, Empty, Message, Tag, Typography } from '@arco-design/web-react';
 import { ChevronLeft, ChevronRight, Eye } from 'lucide-react';
@@ -75,12 +76,15 @@ export function KnowledgeMemorizeSession({ points, questions, ids, singleLoop, p
     if (shortcutConfig.memorizeReveal.length) parts.push(`${describeAccelerators(shortcutConfig.memorizeReveal, '/')} 显示答案 / 内容`);
     if (shortcutConfig.memorizeAgain.length) parts.push(`${describeAccelerators(shortcutConfig.memorizeAgain, '/')} 不会`);
     if (shortcutConfig.memorizeKnown.length) parts.push(`${describeAccelerators(shortcutConfig.memorizeKnown, '/')} 会`);
-    if (shortcutConfig.memorizePrev.length) parts.push(`${describeAccelerators(shortcutConfig.memorizePrev, '/')} 上一个`);
-    const nextKeys = shortcutConfig.memorizeNext.filter((key) => !shortcutConfig.memorizeReveal.includes(key));
-    if (nextKeys.length) parts.push(`${describeAccelerators(nextKeys, '/')} 下一个`);
+    if (shortcutConfig.pointPrev.length) parts.push(`${describeAccelerators(shortcutConfig.pointPrev, '/')} 上一个`);
+    parts.push(...gridHints(shortcutConfig, 'point', index === curveQueue.length - 1));
+    const nextKeys = shortcutConfig.pointNext.filter((key) => !shortcutConfig.memorizeReveal.includes(key));
+    if (index === curveQueue.length - 1) {
+      if (shortcutConfig.pointFinish.length) parts.push(`${describeAccelerators(shortcutConfig.pointFinish, '/')} 结束背诵`);
+    } else if (nextKeys.length) parts.push(`${describeAccelerators(nextKeys, '/')} 下一个`);
     const ai = shortcutConfig.toggleAi[0];
     return `${parts.join('，')}${ai ? ` · ${describeAccelerator(ai)} AI` : ''}`;
-  }, [shortcutConfig]);
+  }, [shortcutConfig, index, curveQueue.length]);
   const [recommendVisible, setRecommendVisible] = useState(false);
   const [recommendPayload, setRecommendPayload] = useState<{ pointIds?: number[]; stubborn?: StubbornCandidate[] }>({});
   const recommendShownRef = useRef(false);
@@ -153,16 +157,13 @@ export function KnowledgeMemorizeSession({ points, questions, ids, singleLoop, p
     }
   };
 
+  const finishSession = (): void => {
+    if (dayQueueMode && finishDayQueueStep(navigate)) return;
+    Message.success(curveLoops > 1 ? `全部 ${curveLoops} 轮知识点背诵完成` : '本轮知识点背诵完成');
+    openSessionRecommend(curveStates);
+  };
+
   const nextPoint = (): void => {
-    if (!curveQueue.length) return;
-    if (index >= curveQueue.length - 1) {
-      if (dayQueueMode && finishDayQueueStep(navigate)) {
-        return;
-      }
-      Message.success(curveLoops > 1 ? `全部 ${curveLoops} 轮知识点背诵完成` : '本轮知识点背诵完成');
-      openSessionRecommend(curveStates);
-      return;
-    }
     jump(index + 1);
   };
 
@@ -170,15 +171,22 @@ export function KnowledgeMemorizeSession({ points, questions, ids, singleLoop, p
   const currentEntryRated = current ? curveStates[current.id]?.lastRatedEntryId === currentEntry?.entryId : false;
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (!current || !currentEntry) return;
+      if (!contextActive || recommendVisible || event.isComposing || !current || !currentEntry) return;
       const target = event.target;
       if (target instanceof HTMLElement && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable)) return;
       if (target instanceof HTMLElement && target.tagName === 'BUTTON' && (event.key === 'Enter' || event.key === ' ')) return;
 
+      const direction = gridDirection(event, shortcutConfig, 'point');
+      if (direction && !(direction === 'ArrowRight' && index === curveQueue.length - 1)) {
+        event.preventDefault();
+        const destination = gridNeighborIndex(index, direction, curveQueue.length, curveQueue);
+        if (destination !== null) jump(destination);
+        return;
+      }
       const action = resolveShortcutAction(event, shortcutConfig, [
         ...(!revealed ? ['memorizeReveal' as const] : []),
         ...(revealed && !currentEntryRated ? ['memorizeAgain' as const, 'memorizeKnown' as const] : []),
-        'memorizeNext', 'memorizePrev'
+        index === curveQueue.length - 1 ? 'pointFinish' : 'pointNext', 'pointPrev'
       ]);
       if (!action) return;
       if (action === 'memorizeReveal') {
@@ -187,11 +195,14 @@ export function KnowledgeMemorizeSession({ points, questions, ids, singleLoop, p
       } else if (action === 'memorizeAgain' || action === 'memorizeKnown') {
         event.preventDefault();
         rateKp(action === 'memorizeKnown');
-      } else if (action === 'memorizeNext') {
+      } else if (action === 'pointNext') {
         if (event.key === 'Enter' && !currentEntryRated) return;
         event.preventDefault();
         nextPoint();
-      } else if (action === 'memorizePrev') {
+      } else if (action === 'pointFinish') {
+        event.preventDefault();
+        if (!event.repeat) finishSession();
+      } else if (action === 'pointPrev') {
         if (index > 0) { event.preventDefault(); jump(index - 1); }
       }
     };
@@ -216,7 +227,11 @@ export function KnowledgeMemorizeSession({ points, questions, ids, singleLoop, p
   }
 
   return <>
-    <div className="study-session-layout"><aside className="panel question-palette"><div className="panel-header"><h2>知识点跳转</h2></div><div className="panel-body">{renderPalette()}<Typography.Text type="secondary">橙色描边：重现条目</Typography.Text></div></aside><div className="study-session-main"><section className="quiz-card memory-card"><div className="quiz-progress"><span>第 {index + 1} / {curveQueue.length} 个知识点</span>{curveLoops > 1 ? <Tag color="blue">第 {currentEntry.round + 1} / {curveLoops} 轮</Tag> : null}{currentEntry.attempt > 0 ? <Tag color="orange">第 {currentEntry.attempt + 1} 遍</Tag> : null}{current.category && <Tag color="arcoblue">{current.category}</Tag>}</div><div className="quiz-progress-track" aria-hidden="true"><div className="quiz-progress-fill" style={{ width: `${((index + 1) / Math.max(curveQueue.length, 1)) * 100}%` }} /></div><h2 className="knowledge-study-title">{current.title}</h2>{revealed ? <div className="knowledge-study-content"><MarkdownContent value={current.content} />{current.questionIds.length > 0 && <div className="linked-question-list"><strong>关联题目</strong>{current.questionIds.map((id) => <div key={id}><MarkdownContent inline value={questions.find((question) => question.id === id)?.stem ?? `题目 #${id}`} /></div>)}</div>}{currentEntryRated ? <div className="quality-rating" style={{ textAlign: 'center', padding: '16px 0' }}><Divider /><Typography.Text type="secondary">{curveStates[current.id]?.abandoned ? '本次未记住（已达额外重复上限，后续轮次仍会出场，会话结束后可加入跨天复习方案）' : '已记住'}</Typography.Text></div> : <div className="quality-rating"><Divider /><Typography.Text style={{ marginBottom: 8, display: 'block' }}>记住了吗？（不会将按记忆曲线策略重复出现，评分写入跨天记忆曲线）</Typography.Text><div className="quality-buttons"><button className="quality-btn quality-0" onClick={() => rateKp(false)}><span className="quality-label">不会</span></button><button className="quality-btn quality-4" onClick={() => rateKp(true)}><span className="quality-label">会</span></button></div></div>}</div> : <div className="knowledge-study-prompt"><Typography.Text type="secondary">先回想这个知识点的核心要点，再展开看内容。</Typography.Text><Button type="primary" icon={<Eye size={16} />} onClick={() => setRevealed(true)}>显示内容</Button></div>}</section><div className="quiz-nav-bar"><Button icon={<ChevronLeft size={16} />} disabled={index === 0} onClick={() => jump(index - 1)}>上一个</Button><Typography.Text type="secondary" className="quiz-nav-hint memorize-shortcut-hint">{shortcutHint}</Typography.Text><Button icon={<ChevronRight size={16} />} disabled={index === curveQueue.length - 1} onClick={nextPoint}>下一个</Button></div></div></div>
+    <div className="study-session-layout"><aside className="panel question-palette"><div className="panel-header"><h2>知识点跳转</h2></div><div className="panel-body">{renderPalette()}<Typography.Text type="secondary">橙色描边：重现条目</Typography.Text></div></aside><div className="study-session-main"><section className="quiz-card memory-card"><div className="quiz-progress"><span>第 {index + 1} / {curveQueue.length} 个知识点</span>{curveLoops > 1 ? <Tag color="blue">第 {currentEntry.round + 1} / {curveLoops} 轮</Tag> : null}{currentEntry.attempt > 0 ? <Tag color="orange">第 {currentEntry.attempt + 1} 遍</Tag> : null}{current.category && <Tag color="arcoblue">{current.category}</Tag>}</div><div className="quiz-progress-track" aria-hidden="true"><div className="quiz-progress-fill" style={{ width: `${((index + 1) / Math.max(curveQueue.length, 1)) * 100}%` }} /></div><h2 className="knowledge-study-title">{current.title}</h2>{revealed ? <div className="knowledge-study-content"><MarkdownContent value={current.content} />{current.questionIds.length > 0 && <div className="linked-question-list"><strong>关联题目</strong>{current.questionIds.map((id) => <div key={id}><MarkdownContent inline value={questions.find((question) => question.id === id)?.stem ?? `题目 #${id}`} /></div>)}</div>}{currentEntryRated ? <div className="quality-rating" style={{ textAlign: 'center', padding: '16px 0' }}><Divider /><Typography.Text type="secondary">{curveStates[current.id]?.abandoned ? '本次未记住（已达额外重复上限，后续轮次仍会出场，会话结束后可加入跨天复习方案）' : '已记住'}</Typography.Text></div> : <div className="quality-rating"><Divider /><Typography.Text style={{ marginBottom: 8, display: 'block' }}>记住了吗？（不会将按记忆曲线策略重复出现，评分写入跨天记忆曲线）</Typography.Text><div className="quality-buttons"><button className="quality-btn quality-0" onClick={() => rateKp(false)}><span className="quality-label">不会</span></button><button className="quality-btn quality-4" onClick={() => rateKp(true)}><span className="quality-label">会</span></button></div></div>}</div> : <div className="knowledge-study-prompt"><Typography.Text type="secondary">先回想这个知识点的核心要点，再展开看内容。</Typography.Text><Button type="primary" icon={<Eye size={16} />} onClick={() => setRevealed(true)}>显示内容</Button></div>}</section><div className="quiz-nav-bar"><Button icon={<ChevronLeft size={16} />} disabled={index === 0} onClick={() => jump(index - 1)}>上一个</Button><Typography.Text type="secondary" className="quiz-nav-hint memorize-shortcut-hint">{shortcutHint}</Typography.Text>{index === curveQueue.length - 1 ? (
+          <Button className="quiz-nav-btn" onClick={finishSession}>结束背诵</Button>
+        ) : (
+          <Button icon={<ChevronRight size={16} />} onClick={nextPoint}>下一个</Button>
+        )}</div></div></div>
     <SessionPlanRecommendModal
       visible={recommendVisible}
       onClose={() => {

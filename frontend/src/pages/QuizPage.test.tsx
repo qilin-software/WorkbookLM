@@ -78,7 +78,7 @@ function renderQuiz(initialEntry = '/practice', contextActive = true): ReturnTyp
 beforeEach(() => {
   localStorage.clear();
   vi.clearAllMocks();
-  useUiStore.setState({ aiOpen: false, shortcutConfig: defaultShortcutConfig(), questionNavigationMode: 'sequential' });
+  useUiStore.setState({ aiOpen: false, shortcutConfig: defaultShortcutConfig() });
   for (const type of ['success', 'info', 'warning', 'error'] as const) {
     vi.spyOn(Message, type).mockImplementation(() => () => {});
   }
@@ -187,7 +187,7 @@ describe('QuizPage — 错题标红与下一题交互', () => {
       id: 201 + index,
       stem: `空间题 ${index + 1}`
     }));
-    useUiStore.setState({ questionNavigationMode: 'grid' });
+
     postMock.mockImplementation((url: string) => url === '/api/quiz/sessions'
       ? Promise.resolve({ sessionId: '9001', questions: gridQuestions } satisfies QuizSession)
       : Promise.resolve({}));

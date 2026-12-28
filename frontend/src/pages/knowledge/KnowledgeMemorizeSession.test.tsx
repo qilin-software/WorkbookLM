@@ -77,6 +77,51 @@ describe('KnowledgeMemorizeSession 跨天评分', () => {
 
 
 
+  it('仅末题显示结束背诵，返回后可再次前进并手动结束', () => {
+    const finish = vi.fn();
+    render(<MemoryRouter><KnowledgeMemorizeSession singleLoop points={[POINT, { ...POINT, id: 2, title: '第二个知识点' }]} questions={[]} ids={[1, 2]} onFinish={finish} /></MemoryRouter>);
+    expect(screen.queryByText('结束背诵')).toBeNull();
+    fireEvent.click(screen.getByText('下一个'));
+    expect(screen.getByText('结束背诵').closest('.quiz-nav-bar')).toBeTruthy();
+    fireEvent.keyDown(window, { key: 'ArrowRight', repeat: true });
+    expect(finish).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    expect(screen.queryByText('结束背诵')).toBeNull();
+    fireEvent.click(screen.getByText('下一个'));
+    fireEvent.click(screen.getByText('结束背诵'));
+    expect(finish).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('右键进入末题，再按一次结束背诵', () => {
+    const finish = vi.fn();
+    render(<MemoryRouter><KnowledgeMemorizeSession singleLoop points={[POINT, { ...POINT, id: 2, title: '第二个知识点' }]} questions={[]} ids={[1, 2]} onFinish={finish} /></MemoryRouter>);
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(screen.getByText('结束背诵')).toBeInTheDocument();
+    expect(finish).not.toHaveBeenCalled();
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(finish).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('按可见列上下移动，左右自动换行，顺序快捷键可以换行', () => {
+    const points = Array.from({ length: 7 }, (_, i) => ({ ...POINT, id: i + 1, title: `知识点${i + 1}` }));
+    render(<MemoryRouter><KnowledgeMemorizeSession singleLoop points={points} questions={[]} ids={points.map(p => p.id)} /></MemoryRouter>);
+    const press = (key: string) => fireEvent.keyDown(window, { key });
+    press('ArrowRight');
+    press('ArrowDown');
+    expect(screen.getByText('知识点7')).toBeInTheDocument();
+    press('ArrowUp');
+    expect(screen.getByText('知识点2')).toBeInTheDocument();
+    for (let i = 0; i < 4; i++) press('ArrowRight');
+    expect(screen.getByText('知识点6')).toBeInTheDocument();
+    press('ArrowLeft');
+    expect(screen.getByText('知识点5')).toBeInTheDocument();
+    press('PageDown');
+    expect(screen.getByText('知识点6')).toBeInTheDocument();
+  });
+
   it('shows the active memorization shortcuts below the session', () => {
     openSession();
     const hint = document.querySelector('.memorize-shortcut-hint');
@@ -85,8 +130,8 @@ describe('KnowledgeMemorizeSession 跨天评分', () => {
     expect(hint).toHaveTextContent('Enter 显示答案 / 内容');
     expect(hint).toHaveTextContent('1 不会');
     expect(hint).toHaveTextContent('2 会');
-    expect(hint).toHaveTextContent('←/PgUp/P 上一个');
-    expect(hint).toHaveTextContent('→/PgDn/N 下一个');
+    expect(hint).toHaveTextContent('PgUp/P 上一个');
+    expect(hint).toHaveTextContent('PgDn/N 下一个');
   });
   it('uses practice-style keyboard shortcuts to reveal and rate a knowledge point', async () => {
     openSession();
