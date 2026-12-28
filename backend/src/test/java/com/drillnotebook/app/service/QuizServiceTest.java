@@ -2,6 +2,7 @@ package com.drillnotebook.app.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -38,6 +39,29 @@ class QuizServiceTest {
         when(repository.findByIds(List.of(4L))).thenReturn(List.of(judgement)); when(repository.findById(4L)).thenReturn(judgement);
         String judgementSession = String.valueOf(service.start(Map.of("questionIds", List.of(4), "shuffle", false)).get("sessionId"));
         assertEquals(true, service.submit(judgementSession, Map.of("questionId", 4, "userAnswer", "对")).get("isCorrect"));
+    }
+
+    @Test
+    void missingObjectiveKeysSaveOnlyNonemptySubmissionsWithoutAi() {
+        QuestionRepository repository = mock(QuestionRepository.class);
+        AiService ai = mock(AiService.class);
+        QuizService quiz = new QuizService(repository, ai);
+        for (String type : List.of("single", "multiple", "true_false", "fill")) {
+            QuestionRecord q = question(1);
+            q.type = type;
+            q.answer = "  ";
+            when(repository.findByIds(List.of(1L))).thenReturn(List.of(q));
+            when(repository.findById(1L)).thenReturn(q);
+            String session = (String) quiz.start(Map.of("questionIds", List.of(1))).get("sessionId");
+            assertThrows(IllegalArgumentException.class, () -> quiz.submit(session, Map.of("questionId", 1, "userAnswer", " ")));
+            String input = type.equals("true_false") ? "false" : "A";
+            var result = quiz.submit(session, Map.of("questionId", 1, "userAnswer", input));
+            assertNull(result.get("isCorrect"));
+            assertEquals("ungraded", result.get("gradingStatus"));
+            assertEquals("", result.get("correctAnswer"));
+            verify(repository).recordAnswer(1L, input, null, 0, session, "ungraded", (Map<String, Object>) result.get("grading"));
+        }
+        org.mockito.Mockito.verifyNoInteractions(ai);
     }
 
     @Test

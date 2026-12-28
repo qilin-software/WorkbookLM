@@ -15,6 +15,7 @@ import { useAssistantBridge } from './hooks/useAssistantBridge';
 import { PracticePage } from './pages/PracticePage';
 import { KnowledgePointPage } from './pages/KnowledgePointPage';
 import { CalendarPage } from './pages/CalendarPage';
+import { ImportTaskEntry, ImportTasks } from './components/import/ImportTasks';
 import { AppUpdateProvider, useAppUpdate } from './components/app-update/AppUpdateProvider';
 import { UpdateEntry, UpdateStartupView } from './components/app-update/UpdateEntry';
 
@@ -240,6 +241,7 @@ function Shell(): JSX.Element {
             <span className="topbar-title">{title}</span>
             <div className="topbar-actions">
               <UpdateEntry />
+              <ImportTaskEntry />
               <button type="button" className={`topbar-ai-pill${assistant.visible ? ' is-open' : ''}`} onClick={toggleAi}
                 aria-pressed={assistant.visible}
                 title={assistant.visible ? 'AI 助手在前台时收起，在后台时切到前台' : assistant.running ? `打开 AI 助手 · ${assistant.running} 个会话正在回复` : '打开 AI 助手'}>
@@ -262,7 +264,7 @@ function Shell(): JSX.Element {
             </div>
           </Header>
         )}
-        {notebookFocusMode && <div className="focus-update-entry"><UpdateEntry /></div>}
+        {notebookFocusMode && <div className="focus-update-entry topbar-actions"><UpdateEntry /><ImportTaskEntry /></div>}
         <Content>{startupBusy ? <UpdateStartupView /> : <AppRoutes />}</Content>
       </Layout>
     </Layout>
@@ -271,7 +273,7 @@ function Shell(): JSX.Element {
 
 export function App(): JSX.Element {
   const [router] = useState(() => createHashRouter([{ path: '*', element: <Shell /> }]));
-  return <AppUpdateProvider><RouterProvider router={router} /></AppUpdateProvider>;
+  return <AppUpdateProvider><ImportTasks><RouterProvider router={router} /></ImportTasks></AppUpdateProvider>;
 }
 
 export function AppRoutes(): JSX.Element {

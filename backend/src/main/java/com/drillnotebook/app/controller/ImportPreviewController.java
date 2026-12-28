@@ -12,12 +12,12 @@ public class ImportPreviewController {
 
     public ImportPreviewController(ImportPreviewService previews) { this.previews = previews; }
 
-    public record Request(String format, String mode, String content, boolean allowAi) {}
-    public record Selection(List<Integer> indices) {}
+    public record Request(String format, String mode, String content, boolean allowAi, String missingAnswerPolicy) {}
+    public record Selection(List<Integer> indices, List<Integer> acceptedAnswers) {}
 
     @PostMapping
     public Map<String, String> start(@PathVariable long bankId, @RequestBody Request request) {
-        return Map.of("jobId", previews.start(bankId, request.format(), request.mode(), request.content(), request.allowAi()));
+        return Map.of("jobId", previews.start(bankId, request.format(), request.mode(), request.content(), request.allowAi(), request.missingAnswerPolicy()));
     }
 
     @GetMapping("/{jobId}")
@@ -33,6 +33,6 @@ public class ImportPreviewController {
 
     @PostMapping("/{jobId}/confirm")
     public Map<String, Object> confirm(@PathVariable long bankId, @PathVariable String jobId, @RequestBody Selection selection) {
-        return previews.confirm(bankId, jobId, selection.indices());
+        return previews.confirm(bankId, jobId, selection.indices(), selection.acceptedAnswers());
     }
 }

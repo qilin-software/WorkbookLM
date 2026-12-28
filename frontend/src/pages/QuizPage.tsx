@@ -13,7 +13,7 @@ import { questionsToMarkdown } from '../lib/aiContext';
 import { useRegisterPageContext } from '../hooks/useRegisterPageContext';
 import { AdvancedQuestionSelector } from '../components/AdvancedQuestionSelector';
 import { QuestionNumberJumpDialog } from '../components/QuestionNumberJumpDialog';
-import { questionTypeColor, questionTypeLabel } from '../lib/quiz';
+import { displayAnswer, questionTypeColor, questionTypeLabel } from '../lib/quiz';
 import { AddToPlanModal } from '../components/AddToPlanModal';
 import { CompletePlanButton } from '../components/CompletePlanButton';
 import { DayQueueSessionBar, finishDayQueueStep } from '../components/DayQueueSessionBar';
@@ -345,10 +345,11 @@ export function QuizPage({ contextActive = true }: { contextActive?: boolean } =
       setResult(submission);
       setAnswerStates((states) => ({ ...states, [entryId]: { selected: [...selected], textAnswer, result: submission } }));
       // 会话内记忆曲线：答错延迟重现；新重现条目使用独立 entryId，不清除当前槽位的错题记录与红色标记。
-      const curveCorrect = submission.isCorrect !== false;
-      const curve = applyCurveAnswer(curveQueue, index, curveCorrect, curveStates, curveConfigRef.current);
-      setCurveQueue(curve.entries);
-      setCurveStates(curve.states);
+      if (submission.isCorrect != null || question.type === 'essay') {
+        const curve = applyCurveAnswer(curveQueue, index, submission.isCorrect ?? true, curveStates, curveConfigRef.current);
+        setCurveQueue(curve.entries);
+        setCurveStates(curve.states);
+      }
       // Right/wrong → mastery for memory curve when enrolled.
       // fromQueue: forceAdvance + planDate so backend clears 提前/到期 after a pass.
       const viewDay = planDate || new Date().toISOString().slice(0, 10);
@@ -365,7 +366,7 @@ export function QuizPage({ contextActive = true }: { contextActive?: boolean } =
         // Always send a view day for queue clears (today if missing).
         planDate: fromQueue ? viewDay : planDate,
         scheduleId: scheduleIdFromQuery,
-        forceAdvance: fromQueue || submission.isCorrect === true
+        forceAdvance: submission.isCorrect != null && (fromQueue || submission.isCorrect)
       })
         .then((syncResult) => {
           const next = syncResult.srs?.nextReview;
@@ -527,17 +528,17 @@ export function QuizPage({ contextActive = true }: { contextActive?: boolean } =
     </section> : question ? <div className="study-session-layout">
       <aside className="panel question-palette"><div className="panel-header"><h2>题号跳转</h2></div><div className="panel-body"><div className="palette-grid">{curveQueue.map((entry, itemIndex) => {
         const entryState = answerStates[entry.entryId];
-        const statusClass = entryState ? (entryState.result.isCorrect === false ? 'wrong' : 'answered') : '';
+        const statusClass = !entryState ? '' : entryState.result.isCorrect == null ? 'ungraded' : entryState.result.isCorrect ? 'answered' : 'wrong';
         return <button type="button" key={entry.entryId} title={entry.attempt > 0 ? `第 ${entry.attempt + 1} 遍重现` : undefined} className={`palette-item ${itemIndex === index ? 'current' : ''} ${statusClass} ${entry.attempt > 0 ? 'repeat' : ''}`} onClick={() => jump(itemIndex)}>{itemIndex + 1}</button>;
-      })}</div><Text type="secondary">蓝色：当前 · 绿色：答对 · 红色：答错 · 橙色描边：重现题</Text></div></aside>
+      })}</div><Text type="secondary">蓝色：当前 · 绿色：答对 · 红色：答错 · 灰底：未判分 · 橙色描边：重现题</Text></div></aside>
       <div className="quiz-layout"><div className="quiz-card">
         <div className="quiz-progress"><span>第 {index + 1} / {curveQueue.length} 题</span>{currentEntry && currentEntry.attempt > 0 ? <Tag color="orange">第 {currentEntry.attempt + 1} 遍</Tag> : null}<Tag color={questionTypeColor(question.type)}>{questionTypeLabel(question.type)}</Tag></div>
         <div className="quiz-progress-track" aria-hidden="true"><div className="quiz-progress-fill" style={{ width: `${((index + 1) / Math.max(curveQueue.length, 1)) * 100}%` }} /></div>
         <div className="quiz-stem"><MarkdownContent value={question.stem} /></div>
         {(question.type === 'single' || question.type === 'multiple') && <div className="quiz-options">
           {question.options.map((option) => {
-            const isCorrect = result?.correctAnswer.split(',').includes(option.key);
-            const isWrong = result && selected.includes(option.key) && !isCorrect;
+            const isCorrect = result?.isCorrect != null && result.correctAnswer.split(',').some((key) => key.trim() === option.key);
+            const isWrong = result?.isCorrect === false && selected.includes(option.key) && !isCorrect;
             return <button key={option.key} type="button" disabled={Boolean(result)} className={`quiz-option ${selected.includes(option.key) ? 'selected' : ''} ${result && isCorrect ? 'correct' : ''} ${isWrong ? 'wrong' : ''}`} onClick={() => choose(option.key)}>
               <span className="quiz-key">{option.key}</span><MarkdownContent inline value={option.text} />
               {result && isCorrect ? <Check size={17} color="#2ba471" /> : null}
@@ -547,8 +548,8 @@ export function QuizPage({ contextActive = true }: { contextActive?: boolean } =
         </div>}
         {question.type === 'true_false' && <div className="true-false-options">
           {([['true', '1', '正确'], ['false', '2', '错误']] as const).map(([val, keyNum, label]) => {
-            const isCorrect = result?.correctAnswer === val;
-            const isWrong = Boolean(result && selected.includes(val) && !isCorrect);
+            const isCorrect = result?.isCorrect != null && result.correctAnswer === val;
+            const isWrong = result?.isCorrect === false && selected.includes(val) && !isCorrect;
             return <button key={val} type="button" disabled={Boolean(result)} className={`quiz-option true-false-btn ${selected.includes(val) ? 'selected' : ''} ${result && isCorrect ? 'correct' : ''} ${isWrong ? 'wrong' : ''}`} onClick={() => choose(val)}>
               <span className="quiz-key">{keyNum}</span><span>{label}</span>
               {result && isCorrect ? <Check size={17} color="#2ba471" /> : null}
@@ -558,7 +559,7 @@ export function QuizPage({ contextActive = true }: { contextActive?: boolean } =
         </div>}
         {question.type === 'fill' && <Input value={textAnswer} onChange={setTextAnswer} disabled={Boolean(result)} status={result?.isCorrect === false ? 'error' : undefined} size="large" placeholder="填写答案" allowClear />}
         {question.type === 'essay' && <><Input.TextArea value={textAnswer} onChange={setTextAnswer} disabled={Boolean(result)} placeholder="写下你的解答；提交后将尝试使用已配置的 AI 模型结合参考答案给出辅助建议" autoSize={{ minRows: 7, maxRows: 16 }} />{!result && <Space direction="vertical" size={4} style={{ width: '100%', marginTop: 12 }}><Input.Password value={masterPassword} onChange={setMasterPassword} placeholder="可选：AI 配置使用主密码时在此输入" /><Text type="secondary">主密码仅保留在当前练习页面，不会写入答案记录。</Text></Space>}</>}
-        {result && question.type !== 'essay' && <div className={`feedback ${result.isCorrect === true ? 'feedback-correct' : result.isCorrect === false ? 'feedback-wrong' : ''}`}><strong>{result.isCorrect ? '回答正确' : `回答错误，正确答案：${question.type === 'true_false' ? result.correctAnswer === 'true' ? '正确' : '错误' : result.correctAnswer}`}</strong><MarkdownContent value={result.analysis || '这道题暂无解析。'} /></div>}
+        {result && question.type !== 'essay' && <div className={`feedback ${result.isCorrect === true ? 'feedback-correct' : result.isCorrect === false ? 'feedback-wrong' : ''}`}><strong>{result.isCorrect == null ? (result.grading?.message || '作答已保存，本题暂无标准答案，不计对错。') : result.isCorrect ? '回答正确' : `回答错误，正确答案：${displayAnswer(question.type, result.correctAnswer)}`}</strong><MarkdownContent value={result.analysis || '这道题暂无解析。'} /></div>}
         {result && question.type === 'essay' && <div className={`feedback essay-feedback ${result.gradingStatus === 'ai_suggested' ? 'ai-suggested' : 'ungraded'}`}>
           {result.gradingStatus === 'ai_suggested' && result.grading ? <><strong>AI 辅助建议：{result.grading.suggestedCorrect ? '回答基本符合要点' : '回答仍需完善'}</strong><div className="grading-metrics"><Tag color="arcoblue">建议得分 {Math.round(result.grading.score ?? 0)}</Tag><Tag>置信度 {Math.round((result.grading.confidence ?? 0) * 100)}%</Tag></div><MarkdownContent value={result.grading.explanation || '模型没有提供说明。'} /></> : <strong>{result.grading?.message || '答案已保存，AI 辅助判题不可用。'}</strong>}
           {result.correctAnswer ? <div className="reference-answer"><strong>参考答案</strong><MarkdownContent value={result.correctAnswer} /></div> : <Text type="secondary">本题未提供参考答案，AI 建议仅供复核。</Text>}
@@ -568,7 +569,7 @@ export function QuizPage({ contextActive = true }: { contextActive?: boolean } =
           <Button icon={<FilePlus2 size={16} />} onClick={() => { setNoteQuestion(question); setNoteVisible(true); }}>添加到笔记</Button>
           <Button icon={<CalendarPlus size={16} />} onClick={() => openPlanForQuestions([question])}>加入计划</Button>
           <Button icon={<Sparkles size={16} />} onClick={() => setAiOpen(true)}>AI 讲解</Button>
-          {result ? <Button icon={<CheckCircle2 size={16} />} onClick={excludeFromWrongBook}>移出错题本</Button> : null}
+          {result && (result.isCorrect != null || question.type === 'essay') ? <Button icon={<CheckCircle2 size={16} />} onClick={excludeFromWrongBook}>移出错题本</Button> : null}
           {!result ? <Button key="submit" type="primary" loading={submitting} onClick={() => void submit()}>{question.type === 'essay' ? '提交并请求 AI 辅助判题' : '提交答案'}</Button> : <Button key="next" type="primary" icon={<ChevronRight size={16} />} onClick={next}>{index === curveQueue.length - 1 ? '完成' : '下一题'}</Button>}
         </div>
       </div>

@@ -2,6 +2,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
+import { ImportTaskEntry, ImportTasks } from '../components/import/ImportTasks';
+import { SmartImportButton } from '../components/import/SmartImportButton';
 import { KnowledgePointPage } from './KnowledgePointPage';
 
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
@@ -141,4 +143,117 @@ it('模型不可用不影响仅规则，任务失败显示具体诊断且不能�
   await screen.findByText(/文档无内容/);
   expect(screen.queryByText(/确认导入/)).toBeNull();
   expect(post.mock.calls).toEqual([[base, { format: 'knowledge', mode: 'rules', content, allowAi: false }]]);
+});
+
+it('转后台后切页保留任务，预览完成不自动写库，逐条确认后才采纳参考答案', async () => {
+  const client = new QueryClient();
+  const onImported = vi.fn();
+  const view = (inBank: boolean) => <QueryClientProvider client={client}><ImportTasks>
+    <ImportTaskEntry />
+    {inBank ? <SmartImportButton bank={{ id: 37, name: '文档库' } as import('../lib/types').Bank} format="json" onImported={onImported} /> : <div>其他页面</div>}
+  </ImportTasks></QueryClientProvider>;
+  poll.mockResolvedValueOnce(running).mockResolvedValue({ ...ready, items: ready.items.slice(0, 2).map(item => ({ ...item, missingAnswer: true, suggestedAnswer: 'A' })) });
+  const { container, rerender } = render(view(true));
+  fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [new File(['[]'], '卷子.json')] } });
+  fireEvent.click(await screen.findByText('使用 AI 生成参考答案，待人工确认'));
+  fireEvent.click(await screen.findByText(/我允许将本次文件/));
+  fireEvent.click(screen.getByText('开始预览'));
+  fireEvent.click(await screen.findByText('后台继续解析'));
+  rerender(view(false));
+  expect(screen.getByText('其他页面')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: /后台任务/ }));
+  expect(screen.getByText('卷子.json')).toBeVisible();
+  const task = await screen.findByRole('button', { name: '核对并导入' }, { timeout: 3500 });
+  expect(post.mock.calls).toEqual([[base, { format: 'json', mode: 'auto', content: '[]', allowAi: true, missingAnswerPolicy: 'generate' }]]);
+  fireEvent.click(task);
+  fireEvent.click((await screen.findAllByText('已核对，采纳此答案'))[1]);
+  fireEvent.click(document.querySelector<HTMLElement>('.arco-modal-close-icon')!);
+  fireEvent.click(screen.getByRole('button', { name: /后台任务/ }));
+  fireEvent.click(screen.getByRole('button', { name: '核对并导入' }));
+  expect(screen.getAllByRole('checkbox', { name: '已核对，采纳此答案' })[1]).toBeChecked();
+  fireEvent.click(screen.getByText('确认导入（2）'));
+  await waitFor(() => expect(onImported).toHaveBeenCalledTimes(1));
+  expect(post).toHaveBeenLastCalledWith(job + '/confirm', { indices: [42, 7], acceptedAnswers: [7] });
+});
+
+it('关闭进度和任务面板保留轮询；只有二次确认才取消指定任务', async () => {
+  poll.mockResolvedValue({ ...running, total: 5 });
+  const { container } = render(<QueryClientProvider client={new QueryClient()}><ImportTasks>
+    <ImportTaskEntry />
+    <SmartImportButton bank={{ id: 37, name: '文档库' } as import('../lib/types').Bank} format="json" onImported={vi.fn()} />
+  </ImportTasks></QueryClientProvider>);
+  const toggle = () => fireEvent.click(screen.getByRole('button', { name: /后台任务/ }));
+  toggle();
+  expect(screen.getByText('暂无后台任务')).toBeVisible();
+  fireEvent.mouseDown(document.body);
+  expect(screen.queryByText('暂无后台任务')).toBeNull();
+  fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [new File(['[]'], '模拟题.json')] } });
+  await screen.findByText('开始预览');
+  rules();
+  await screen.findByText('正在解析');
+  fireEvent.click(document.querySelector<HTMLElement>('.arco-modal-close-icon')!);
+  toggle();
+  expect(screen.getByRole('progressbar')).toHaveAttribute('value', '2');
+  expect(screen.getByText(/40%/)).toBeVisible();
+  fireEvent.keyDown(document, { key: 'Escape' });
+  expect(screen.queryByRole('progressbar')).toBeNull();
+  await waitFor(() => expect(poll).toHaveBeenCalledTimes(2), { timeout: 2500 });
+  toggle();
+  fireEvent.click(screen.getByText('查看详情'));
+  fireEvent.click(screen.getByText('后台继续解析'));
+  toggle();
+  fireEvent.click(screen.getByText('取消任务'));
+  expect(post).toHaveBeenCalledTimes(1);
+  fireEvent.click(await screen.findByText('确认取消'));
+  await waitFor(() => expect(post).toHaveBeenLastCalledWith(job + '/cancel', {}));
+  expect(post).toHaveBeenCalledTimes(2);
+});
+
+it('两个文件同时解析时只取消指定任务，另一个仍可打开并核对', async () => {
+  const second = base + '/task-2';
+  post.mockResolvedValueOnce({ jobId: 'task-1' }).mockResolvedValueOnce({ jobId: 'task-2' });
+  get.mockImplementation(async (url: string) => {
+    if (url === '/api/ai/connections') return models('import');
+    if (url === job) return { ...running, message: '正在生成参考答案', total: 8 };
+    if (url === second) return { ...ready, errors: [], warnings: [] };
+    throw new Error(url);
+  });
+  const { container } = render(<QueryClientProvider client={new QueryClient()}><ImportTasks>
+    <ImportTaskEntry />
+    <SmartImportButton bank={{ id: 37, name: '文档库' } as import('../lib/types').Bank} format="json" onImported={vi.fn()} />
+  </ImportTasks></QueryClientProvider>);
+  async function add(name: string) {
+    fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [new File(['[]'], name)] } });
+    await screen.findByText('开始预览');
+    rules();
+  }
+  await add('甲.json');
+  fireEvent.click(await screen.findByText('后台继续解析'));
+  await add('乙.json');
+  fireEvent.click(await screen.findByText('收起'));
+  fireEvent.click(screen.getByRole('button', { name: /后台任务，2 项/ }));
+  expect(screen.getByText(/已处理 2 \/ 8 题/)).toBeVisible();
+  fireEvent.click(screen.getAllByText('取消任务')[0]);
+  fireEvent.click(await screen.findByText('确认取消'));
+  await waitFor(() => expect(post).toHaveBeenLastCalledWith(job + '/cancel', {}));
+  fireEvent.click(screen.getByRole('button', { name: /后台任务，1 项，待确认/ }));
+  expect(screen.queryByText('甲.json')).toBeNull();
+  fireEvent.click(screen.getByText('核对并导入'));
+  expect(screen.getByText(/乙.json → 文档库/)).toBeVisible();
+  expect(post).toHaveBeenCalledTimes(3);
+});
+
+it('需核对的听力题默认不选，正常空答案题仍勾选，阅读材料可以展开', async () => {
+  poll.mockResolvedValue({ ...ready, items: [
+    { ...ready.items[0], title: '第 1 题', missingAnswer: true, reviewRequired: true },
+    { ...ready.items[1], title: 'Which one?\n\n【阅读材料】\nThe article.', missingAnswer: true }
+  ] });
+  await open();
+  rules();
+  expect(await screen.findByRole('checkbox', { name: '第 1 题' })).not.toBeChecked();
+  expect(screen.getByRole('checkbox', { name: 'Which one?' })).toBeChecked();
+  fireEvent.click(screen.getByText('查看阅读材料'));
+  expect(screen.getByText('The article.')).toBeVisible();
+  fireEvent.click(screen.getByText('确认导入（1）'));
+  await waitFor(() => expect(post).toHaveBeenLastCalledWith(job + '/confirm', { indices: [7] }));
 });

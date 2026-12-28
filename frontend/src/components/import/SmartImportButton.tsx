@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { Button, Message } from '@arco-design/web-react';
 import { Braces, FileType, FileUp } from 'lucide-react';
 import type { Bank } from '../../lib/types';
+import { useStartImport } from './ImportTasks';
 import { ImportPreviewModal } from './ImportPreviewModal';
 import type { ImportFormat } from './useImportPreview';
 
@@ -34,6 +35,7 @@ interface Props {
 
 export function SmartImportButton({ bank, format, onImported }: Props) {
   const { label, icon: Icon, accept } = formats[format];
+  const startImport = useStartImport();
   const fileInput = useRef<HTMLInputElement>(null);
   const [reading, setReading] = useState(false);
   const [file, setFile] = useState<{ name: string; content: string }>();
@@ -51,7 +53,9 @@ export function SmartImportButton({ bank, format, onImported }: Props) {
         : await window.api!.dialog.openTextFile(format === 'json' ? ['json'] : ['md', 'markdown', 'txt']);
       if (source.canceled) return;
       if (!source.content?.trim()) return void Message.warning('文件为空，请重新选择');
-      setFile({ name: source.path?.split(/[\\/]/).pop() || label, content: source.content });
+      const picked = { name: source.path?.split(/[\\/]/).pop() || label, content: source.content };
+      if (startImport) startImport({ bank, format, file: picked, onImported });
+      else setFile(picked);
     } catch {
       Message.error('无法读取文件，请重新选择');
     } finally {

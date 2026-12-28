@@ -8,7 +8,7 @@ import type { Bank, Question } from '../lib/types';
 import { AdvancedQuestionSelector } from '../components/AdvancedQuestionSelector';
 import { QuestionNumberJumpDialog } from '../components/QuestionNumberJumpDialog';
 import { MarkdownContent } from '../components/markdown/MarkdownRenderer';
-import { questionTypeColor, questionTypeLabel } from '../lib/quiz';
+import { displayAnswer, questionTypeColor, questionTypeLabel } from '../lib/quiz';
 import { AddToPlanModal } from '../components/AddToPlanModal';
 import { CompletePlanButton } from '../components/CompletePlanButton';
 import { DayQueueSessionBar, finishDayQueueStep } from '../components/DayQueueSessionBar';
@@ -178,6 +178,7 @@ export function QuestionStudyPage({ contextActive = true }: { contextActive?: bo
   const byId = useMemo(() => new Map((questionsQuery.data ?? []).map((question) => [question.id, question])), [questionsQuery.data]);
   const currentEntry = curveQueue[index];
   const question = currentEntry ? byId.get(currentEntry.resourceId) : undefined;
+  const answer = question && displayAnswer(question.type, question.answer);
   useRegisterPageContext({ kind: 'quiz', title: question ? `背题 · 第 ${index + 1} 题` : '背题（未开始）',
     route: '/memorize', bankId, questionId: question?.id,
     markdown: question ? questionsToMarkdown([{ ...question, answer: revealed ? question.answer : undefined,
@@ -345,9 +346,9 @@ export function QuestionStudyPage({ contextActive = true }: { contextActive?: bo
       <aside className="panel question-palette"><div className="panel-header"><h2>题号跳转</h2></div><div className="panel-body">{renderPalette()}<Typography.Text type="secondary">绿色：已记住 · 橙色：需复习 · 橙色描边：重现题</Typography.Text></div></aside>
       <div className="study-session-main"><section className="quiz-card memory-card"><div className="quiz-progress"><span>第 {index + 1} / {curveQueue.length} 题</span>{currentEntry && curveLoops > 1 ? <Tag color="blue">第 {currentEntry.round + 1} / {curveLoops} 轮</Tag> : null}{currentEntry && currentEntry.attempt > 0 ? <Tag color="orange">第 {currentEntry.attempt + 1} 遍</Tag> : null}<Tag color={questionTypeColor(question.type)}>{questionTypeLabel(question.type)}</Tag></div><div className="quiz-progress-track" aria-hidden="true"><div className="quiz-progress-fill" style={{ width: `${((index + 1) / Math.max(curveQueue.length, 1)) * 100}%` }} /></div><div className="quiz-stem"><MarkdownContent value={question.stem} /></div>{(question.type === 'single' || question.type === 'multiple') && <div className="quiz-options">{question.options.map((option) => {
         const isSelected = selectedOption === option.key;
-        const isCorrectAnswer = question.answer?.split(',').includes(option.key);
+        const isCorrectAnswer = answer?.split(',').some((key) => key.trim() === option.key);
         let className = 'quiz-option';
-        if (revealed) {
+        if (revealed && answer) {
           if (isCorrectAnswer) className += ' correct';
           else if (isSelected) className += ' wrong';
         } else if (isSelected) {
@@ -365,7 +366,7 @@ export function QuestionStudyPage({ contextActive = true }: { contextActive?: bo
           </div>
         );
       })}</div>}
-        {revealed ? <div className="feedback"><strong>{question.type === 'essay' ? '参考答案' : '答案'}</strong>{question.answer ? <MarkdownContent value={question.type === 'true_false' ? question.answer === 'true' ? '正确' : '错误' : question.answer} /> : <Typography.Text type="secondary">本题未提供参考答案。</Typography.Text>}<MarkdownContent value={question.analysis || '这道题暂无解析。'} /></div> : <div className="memory-cover"><Eye size={20} /><span>先在心里作答，再揭示{question.type === 'essay' ? '参考答案' : '答案'}</span></div>}
+        {revealed ? <div className="feedback"><strong>{question.type === 'essay' ? '参考答案' : '答案'}</strong>{answer ? <MarkdownContent value={answer} /> : <Typography.Text type="secondary">{question.type === 'essay' ? '本题未提供参考答案。' : '暂无标准答案，可在题库中补录。'}</Typography.Text>}<MarkdownContent value={question.analysis || '这道题暂无解析。'} /></div> : <div className="memory-cover"><Eye size={20} /><span>先在心里作答，再揭示{question.type === 'essay' ? '参考答案' : '答案'}</span></div>}
         <div className="quiz-actions">
           <Button icon={<ChevronLeft size={16} />} disabled={index === 0} onClick={() => jump(index - 1)}>上一题</Button>
           {!revealed ? (
