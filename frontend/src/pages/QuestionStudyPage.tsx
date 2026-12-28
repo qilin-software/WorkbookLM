@@ -6,6 +6,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { get } from '../lib/api';
 import type { Bank, Question } from '../lib/types';
 import { AdvancedQuestionSelector } from '../components/AdvancedQuestionSelector';
+import { QuestionNumberJumpDialog } from '../components/QuestionNumberJumpDialog';
 import { MarkdownContent } from '../components/markdown/MarkdownRenderer';
 import { questionTypeColor, questionTypeLabel } from '../lib/quiz';
 import { AddToPlanModal } from '../components/AddToPlanModal';
@@ -24,6 +25,9 @@ import { captureIdSet, putScoped, readIdSet, readPageSlice } from '../lib/viewSt
 import { useRegisterPageContext } from '../hooks/useRegisterPageContext';
 import { questionsToMarkdown } from '../lib/aiContext';
 import { clearStudyProgress, loadStudyProgress, saveStudyProgress } from '../lib/practiceProgress';
+import { describeAccelerator, describeAccelerators, resolveShortcutAction } from '../lib/shortcuts';
+import { gridDirection, gridHints, gridNeighborIndex } from '../lib/questionNavigation';
+import { useUiStore } from '../stores/uiStore';
 
 export function QuestionStudyPage({ contextActive = true }: { contextActive?: boolean } = {}): JSX.Element {
   const navigate = useNavigate();
@@ -65,6 +69,22 @@ export function QuestionStudyPage({ contextActive = true }: { contextActive?: bo
   const [submittedRatings, setSubmittedRatings] = useState<Map<number, boolean>>(
     () => new Map(initialProgress?.submittedRatings ?? [])
   );
+  const shortcutConfig = useUiStore((state) => state.shortcutConfig);
+  const [jumpDialogVisible, setJumpDialogVisible] = useState(false);
+  const shortcutHint = useMemo(() => {
+    const parts: string[] = [];
+    if (shortcutConfig.memorizeReveal.length) parts.push(`${describeAccelerators(shortcutConfig.memorizeReveal, '/')} 显示答案 / 内容`);
+    if (shortcutConfig.memorizeAgain.length) parts.push(`${describeAccelerators(shortcutConfig.memorizeAgain, '/')} 不会`);
+    if (shortcutConfig.memorizeKnown.length) parts.push(`${describeAccelerators(shortcutConfig.memorizeKnown, '/')} 会`);
+    const prevKeys = shortcutConfig.memorizePrev;
+    const nextKeys = shortcutConfig.memorizeNext.filter(key => !shortcutConfig.memorizeReveal.includes(key));
+    if (prevKeys.length) parts.push(`${describeAccelerators(prevKeys, '/')} 上一个`);
+    if (nextKeys.length) parts.push(`${describeAccelerators(nextKeys, '/')} 下一个`);
+    parts.push(...gridHints(shortcutConfig, 'memorize'));
+    if (shortcutConfig.memorizeJump.length) parts.push(`${describeAccelerators(shortcutConfig.memorizeJump, '/')} 按题号跳转`);
+    const ai = shortcutConfig.toggleAi[0];
+    return `${parts.join('，')}${ai ? ` · ${describeAccelerator(ai)} AI` : ''}`;
+  }, [shortcutConfig]);
   const selectionBank = useRef<number>();
   const selectionInitialized = useRef(false);
   /** 记忆勾选已套用的题库：必须是 state，套用同值时 ref 门闩会让写入器不再运行。 */
@@ -243,6 +263,49 @@ export function QuestionStudyPage({ contextActive = true }: { contextActive?: bo
   const rateBinary = (known: boolean): void => {
     rateQuality(known ? 4 : 0);
   };
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (!contextActive || jumpDialogVisible || event.isComposing || !sessionIds?.length || !question || !currentEntry) return;
+      const target = event.target;
+      if (target instanceof HTMLElement && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable)) return;
+      if (target instanceof HTMLElement && target.tagName === 'BUTTON' && (event.key === 'Enter' || event.key === ' ')) return;
+
+      const direction = gridDirection(event, shortcutConfig, 'memorize');
+      if (direction) {
+        event.preventDefault();
+        const nextIndex = gridNeighborIndex(index, direction, curveQueue.length, curveQueue);
+        if (nextIndex !== null) jump(nextIndex);
+        return;
+      }
+      const rated = curveStates[question.id]?.lastRatedEntryId === currentEntry.entryId;
+      const action = resolveShortcutAction(event, shortcutConfig, [
+        ...(!revealed ? ['memorizeReveal' as const] : []),
+        ...(revealed && !rated ? ['memorizeAgain' as const, 'memorizeKnown' as const] : []),
+        'memorizeNext', 'memorizePrev', 'memorizeJump'
+      ]);
+      if (action === 'memorizeJump') {
+        event.preventDefault();
+        setJumpDialogVisible(true);
+        return;
+      }
+      if (!action) return;
+      if (action === 'memorizeReveal') {
+        event.preventDefault();
+        setRevealed(true);
+      } else if (action === 'memorizeAgain' || action === 'memorizeKnown') {
+        event.preventDefault();
+        rateBinary(action === 'memorizeKnown');
+      } else if (action === 'memorizeNext') {
+        if (event.key === 'Enter' && !rated) return;
+        event.preventDefault();
+        if (index < curveQueue.length - 1) jump(index + 1);
+      } else if (action === 'memorizePrev') {
+        if (index > 0) { event.preventDefault(); jump(index - 1); }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
 
   const openPlanForQuestions = (items: Question[]): void => {
     setPlanItems(items.map((item) => ({ resourceId: item.id, title: truncateTitle(item.stem || `题目 #${item.id}`) })));
@@ -278,9 +341,9 @@ export function QuestionStudyPage({ contextActive = true }: { contextActive?: bo
     {!sessionIds ? <section className="panel study-setup-panel"><div className="panel-header"><h2>选择并编排要背的题目</h2></div><div className="panel-body">
       <Select value={bankId} placeholder="选择题库" onChange={(value) => { setBankId(Number(value)); resetStudySession(); }} style={{ width: 320, marginBottom: 16 }}>{banksQuery.data?.map((bank) => <Select.Option key={bank.id} value={bank.id}>{bank.name}（{bank.questionCount ?? 0} 道）</Select.Option>)}</Select>
       {questionsQuery.data?.length ? <><AdvancedQuestionSelector filterScope="study" questions={questionsQuery.data} selectedIds={selectedIds} onChange={setSelectedIds} /><div className="setup-actions"><Space wrap><Button icon={<SlidersHorizontal size={16} />} onClick={() => setCurveSettingsVisible(true)}>记忆曲线 · {describeSessionCurveConfig(curveConfig)}</Button><Button type="primary" icon={<BookOpenCheck size={16} />} disabled={!selectedIds.length} onClick={() => startSession([...selectedIds])}>开始背题（{selectedIds.length}）</Button></Space></div></> : <Empty description="该题库暂无题目" />}
-    </div></section> : questionsQuery.isLoading && !question ? <div style={{ textAlign: 'center', padding: 48 }}><Spin tip="正在恢复背题进度…" /></div> : question ? <div className="study-session-layout">
+    </div></section> : questionsQuery.isLoading && !question ? <div style={{ textAlign: 'center', padding: 48 }}><Spin tip="正在恢复背题进度…" /></div> : question ? <><div className="study-session-layout">
       <aside className="panel question-palette"><div className="panel-header"><h2>题号跳转</h2></div><div className="panel-body">{renderPalette()}<Typography.Text type="secondary">绿色：已记住 · 橙色：需复习 · 橙色描边：重现题</Typography.Text></div></aside>
-      <section className="quiz-card memory-card"><div className="quiz-progress"><span>第 {index + 1} / {curveQueue.length} 题</span>{currentEntry && curveLoops > 1 ? <Tag color="blue">第 {currentEntry.round + 1} / {curveLoops} 轮</Tag> : null}{currentEntry && currentEntry.attempt > 0 ? <Tag color="orange">第 {currentEntry.attempt + 1} 遍</Tag> : null}<Tag color={questionTypeColor(question.type)}>{questionTypeLabel(question.type)}</Tag></div><div className="quiz-progress-track" aria-hidden="true"><div className="quiz-progress-fill" style={{ width: `${((index + 1) / Math.max(curveQueue.length, 1)) * 100}%` }} /></div><div className="quiz-stem"><MarkdownContent value={question.stem} /></div>{(question.type === 'single' || question.type === 'multiple') && <div className="quiz-options">{question.options.map((option) => {
+      <div className="study-session-main"><section className="quiz-card memory-card"><div className="quiz-progress"><span>第 {index + 1} / {curveQueue.length} 题</span>{currentEntry && curveLoops > 1 ? <Tag color="blue">第 {currentEntry.round + 1} / {curveLoops} 轮</Tag> : null}{currentEntry && currentEntry.attempt > 0 ? <Tag color="orange">第 {currentEntry.attempt + 1} 遍</Tag> : null}<Tag color={questionTypeColor(question.type)}>{questionTypeLabel(question.type)}</Tag></div><div className="quiz-progress-track" aria-hidden="true"><div className="quiz-progress-fill" style={{ width: `${((index + 1) / Math.max(curveQueue.length, 1)) * 100}%` }} /></div><div className="quiz-stem"><MarkdownContent value={question.stem} /></div>{(question.type === 'single' || question.type === 'multiple') && <div className="quiz-options">{question.options.map((option) => {
         const isSelected = selectedOption === option.key;
         const isCorrectAnswer = question.answer?.split(',').includes(option.key);
         let className = 'quiz-option';
@@ -335,8 +398,9 @@ export function QuestionStudyPage({ contextActive = true }: { contextActive?: bo
           <Button icon={<CalendarPlus size={16} />} onClick={() => openPlanForQuestions([question])}>加入计划</Button>
           <Button icon={<ChevronRight size={16} />} disabled={index === curveQueue.length - 1} onClick={() => jump(index + 1)}>下一题</Button>
         </div>
-      </section>
-    </div> : <Empty description="没有可背诵的题目" />}
+      </section><div className="quiz-nav-bar">{!jumpDialogVisible ? <Typography.Text type="secondary" className="quiz-nav-hint memorize-shortcut-hint">{shortcutHint}</Typography.Text> : null}</div></div>
+    </div></> : <Empty description="没有可背诵的题目" />}
+    <QuestionNumberJumpDialog visible={contextActive && jumpDialogVisible && !!question} maxQuestionNumber={curveQueue.length} onJump={jump} onClose={() => setJumpDialogVisible(false)} />
     <AddToPlanModal
       visible={planVisible}
       onClose={() => setPlanVisible(false)}

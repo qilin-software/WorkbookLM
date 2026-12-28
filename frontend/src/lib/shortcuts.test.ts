@@ -188,7 +188,7 @@ describe('resolveShortcutAction 按阶段解析动作', () => {
   it('SHORTCUT-17: Enter submits while answering and advances while reviewing', () => {
     expect(resolveShortcutAction(keyEvent({ key: 'Enter' }), config, ['quizSubmit', 'quizPrev'])).toBe('quizSubmit');
     expect(resolveShortcutAction(keyEvent({ key: 'Enter' }), config, ['quizNext', 'quizPrev'])).toBe('quizNext');
-    expect(resolveShortcutAction(keyEvent({ key: 'ArrowLeft' }), config, ['quizSubmit', 'quizPrev'])).toBe('quizPrev');
+    expect(resolveShortcutAction(keyEvent({ key: 'PageUp' }), config, ['quizSubmit', 'quizPrev'])).toBe('quizPrev');
     expect(resolveShortcutAction(keyEvent({ key: 'ArrowRight' }), config, ['quizSubmit', 'quizPrev'])).toBeNull();
     expect(resolveShortcutAction(keyEvent({ key: 'x' }), config, ['quizNext', 'quizPrev'])).toBeNull();
   });
@@ -219,7 +219,7 @@ describe('shortcut config 存取与归一化', () => {
     expect(config.toggleTheme).toEqual(['Alt+T']);
     expect(config.openSettings).toEqual([]);
     expect(config.quizPrev).toEqual(['ArrowLeft', 'PageUp']);
-    expect(config.quizNext).toEqual(['Enter', 'ArrowRight', 'PageDown', 'N']);
+    expect(config.quizNext).toEqual(['Enter', 'PageDown', 'N']);
   });
 
   it('SHORTCUT-21: accepts the early single-string / null shape', () => {
@@ -291,7 +291,7 @@ describe('findShortcutConflicts 冲突检测', () => {
 
   it('SHORTCUT-28: different page scopes never conflict', () => {
     // 刷题 Enter 提交 与 AI 输入框 Enter 发送 各在各的页面
-    expect(findShortcutConflicts({ ...defaultShortcutConfig(), aiSend: ['Enter'], kcNext: ['ArrowRight'], quizNext: ['ArrowRight'] })).toEqual({});
+    expect(findShortcutConflicts({ ...defaultShortcutConfig(), aiSend: ['Enter'], kcNext: ['ArrowRight'], quizNext: ['PageDown'] })).toEqual({});
   });
 
   it('SHORTCUT-29: unbound actions never conflict', () => {
@@ -315,7 +315,7 @@ describe('isActionDefault', () => {
   it('SHORTCUT-30: compares bindings order-insensitively', () => {
     const config = defaultShortcutConfig();
     expect(isActionDefault('quizPrev', config)).toBe(true);
-    config.quizPrev = ['P', 'PageUp', 'ArrowLeft'];
+    config.quizPrev = ['P', 'PageUp'];
     expect(isActionDefault('quizPrev', config)).toBe(true);
     config.quizPrev = ['P'];
     expect(isActionDefault('quizPrev', config)).toBe(false);
@@ -341,4 +341,43 @@ describe('recording 标志', () => {
     expect(isModifierKey('Meta')).toBe(true);
     expect(isModifierKey('a')).toBe(false);
   });
+});
+
+describe('背诵快捷键配置', () => {
+  it('提供背诵显示、评分与导航的默认绑定，并允许分阶段复用 Enter', () => {
+    const config = defaultShortcutConfig();
+    expect(config.memorizeReveal).toEqual(['Enter']);
+    expect(config.memorizeAgain).toEqual(['1']);
+    expect(config.memorizeKnown).toEqual(['2']);
+    expect(config.memorizePrev).toEqual(['PageUp', 'P']);
+    expect(config.memorizeNext).toEqual(['Enter', 'PageDown', 'N']);
+    expect(config.memorizeJump).toEqual(['Ctrl+G']);
+    expect(config.quizJump).toEqual(['Ctrl+G']);
+    expect(findShortcutConflicts(config)).toEqual({});
+    expect(resolveShortcutAction(keyEvent({ key: 'Enter' }), config, ['memorizeReveal'])).toBe('memorizeReveal');
+    expect(resolveShortcutAction(keyEvent({ key: 'Enter' }), config, ['memorizeNext'])).toBe('memorizeNext');
+  });
+});
+
+ it('清空方向键和数字选项后重新读取仍为空，并允许改绑顺序导航', () => {
+    const config = defaultShortcutConfig();
+    config.quizGridRight = [];
+    config.quizOption1 = [];
+    config.quizNext = ['ArrowRight'];
+    config.pointFinish = [];
+    writeShortcutConfig(config);
+    expect(readShortcutConfig()).toEqual(config);
+    expect(findShortcutConflicts(config)).toEqual({});
+  });
+
+it('旧知识点默认绑定迁移到网格，保存后可清空或改绑', () => {
+  localStorage.setItem(LS_SHORTCUTS, JSON.stringify({ pointPrev: ['ArrowLeft', 'PageUp', 'P'], pointNext: ['Enter', 'ArrowRight', 'PageDown', 'N'] }));
+  const config = readShortcutConfig();
+  expect(config.pointGridRight).toEqual(['ArrowRight']);
+  expect(config.pointNext).not.toContain('ArrowRight');
+  expect(findShortcutConflicts(config)).toEqual({});
+  config.pointGridRight = [];
+  config.pointGridDown = ['D'];
+  writeShortcutConfig(config);
+  expect(readShortcutConfig()).toEqual(config);
 });

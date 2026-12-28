@@ -273,10 +273,10 @@ export function KnowledgeFullCardView({ tree, node, questions, bankId, onNavigat
       }
 
       // 如果搜索框打开且按下 Enter，支持正文匹配跳转
-      if (searchVisible && e.key === 'Enter') {
+      if (searchVisible && (matchesAny(e, shortcuts.kcFindNext) || matchesAny(e, shortcuts.kcFindPrev))) {
         if (inSearchInput || matchCount > 0) {
           e.preventDefault();
-          if (e.shiftKey) {
+          if (matchesAny(e, shortcuts.kcFindPrev)) {
             jumpToMatch(currentMatchIndex - 1);
           } else {
             jumpToMatch(currentMatchIndex + 1);
@@ -532,7 +532,7 @@ export function KnowledgeFullCardView({ tree, node, questions, bankId, onNavigat
             <Input
               ref={searchInputRef}
               prefix={<Search size={14} />}
-              placeholder={`搜索大纲与正文 (Enter 下一个，Shift+Enter 上一个${shortcuts.kcExit.length ? `，${describeAccelerators(shortcuts.kcExit)} 退出` : ''})...`}
+              placeholder={`搜索大纲与正文 (${[shortcuts.kcFindNext.length ? `${describeAccelerators(shortcuts.kcFindNext)} 下一个` : '', shortcuts.kcFindPrev.length ? `${describeAccelerators(shortcuts.kcFindPrev)} 上一个` : ''].filter(Boolean).join('，')}${shortcuts.kcExit.length ? `，${describeAccelerators(shortcuts.kcExit)} 退出` : ''})...`}
               value={searchQuery}
               onChange={(val) => {
                 setSearchQuery(val);

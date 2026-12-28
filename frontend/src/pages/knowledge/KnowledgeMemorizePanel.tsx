@@ -113,7 +113,6 @@ export function KnowledgeMemorizePanel({ contextActive = true }: { contextActive
     return <main className="page">
       <div className="page-heading">
         <div><h1>背知识点</h1><p>短周期记忆曲线：{describeSessionCurveConfig(curveSummary)}</p></div>
-        <Button onClick={finishSession}>结束背诵</Button>
       </div>
       {pointsQuery.isLoading && !points.length ? (
         <div style={{ textAlign: 'center', padding: 48 }}><Spin tip="正在恢复背诵进度…" /></div>

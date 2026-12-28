@@ -71,7 +71,7 @@ describe('SettingsPage 常规分区', () => {
     expect(screen.getByText('浅色')).toBeInTheDocument();
     expect(screen.getByText('深色')).toBeInTheDocument();
     expect(screen.getByText('跟随系统')).toBeInTheDocument();
-    expect(document.querySelectorAll('[data-scope]')).toHaveLength(8);
+    expect(document.querySelectorAll('[data-scope]')).toHaveLength(10);
     expect(screen.getByText('AI 助手窗口 · 仅在助手窗口内生效。')).toBeInTheDocument();
     expect(screen.getByText('全局 · 任意页面生效。')).toBeInTheDocument();
     expect(screen.getByText('知识卡片全屏 · 知识点全屏阅读时生效。')).toBeInTheDocument();
@@ -79,13 +79,22 @@ describe('SettingsPage 常规分区', () => {
     expect(chipsIn(shortcutRow('打开 / 关闭 AI 助手'))).toEqual(['Ctrl', 'J']);
     expect(chipsIn(shortcutRow('切换深浅主题'))).toEqual(['未设置']);
     expect(chipsIn(shortcutRow('提交答案'))).toEqual(['Enter', 'Ctrl', 'S']);
-    expect(chipsIn(shortcutRow('上一题'))).toEqual(['←', 'PgUp', 'P']);
+    expect(chipsIn(shortcutRow('上一题'))).toEqual(['PgUp', 'P']);
     expect(chipsIn(shortcutRow('退出全屏'))).toEqual(['Esc']);
     expect(chipsIn(shortcutRow('重命名题库'))).toEqual(['F2']);
     // 题库与笔记本是不同作用域，F2 可以并存不冲突
     expect(chipsIn(shortcutRow('重命名笔记页'))).toEqual(['F2']);
     expect(screen.getByRole('button', { name: '全部恢复默认' })).toBeDisabled();
     expect(screen.queryByRole('button', { name: /^恢复默认：/ })).toBeNull();
+  });
+
+  it('网格快捷键可以单独移除', () => {
+    renderPage();
+    expect(screen.queryByText('题号导航方式')).toBeNull();
+    const row = screen.getAllByText('向下选题（网格）')[0].closest('.settings-row')!;
+    fireEvent.click(within(row as HTMLElement).getByRole('button', { name: '移除 ↓' }));
+    expect(useUiStore.getState().shortcutConfig.quizGridDown).toEqual([]);
+    expect(useUiStore.getState().shortcutConfig.memorizeGridDown).toEqual(['ArrowDown']);
   });
 
   it('SET-2: choosing 跟随系统 switches theme mode and persists it', () => {
@@ -165,7 +174,7 @@ describe('SettingsPage 常规分区', () => {
     const nextRow = shortcutRow('下一题');
     fireEvent.click(addButton(nextRow));
     press('s', { ctrlKey: true });
-    expect(chipsIn(nextRow)).toEqual(['Enter', '→', 'PgDn', 'N', 'Ctrl', 'S']);
+    expect(chipsIn(nextRow)).toEqual(['Enter', 'PgDn', 'N', 'Ctrl', 'S']);
     expect(useUiStore.getState().shortcutConfig.quizNext).toContain('Ctrl+S');
   });
 
@@ -173,10 +182,10 @@ describe('SettingsPage 常规分区', () => {
     renderPage();
     const row = shortcutRow('上一题');
     fireEvent.click(within(row).getByRole('button', { name: '移除 P' }));
-    expect(chipsIn(row)).toEqual(['←', 'PgUp']);
-    expect(useUiStore.getState().shortcutConfig.quizPrev).toEqual(['ArrowLeft', 'PageUp']);
+    expect(chipsIn(row)).toEqual(['PgUp']);
+    expect(useUiStore.getState().shortcutConfig.quizPrev).toEqual(['PageUp']);
     fireEvent.click(within(row).getByRole('button', { name: '恢复默认：上一题' }));
-    expect(chipsIn(row)).toEqual(['←', 'PgUp', 'P']);
+    expect(chipsIn(row)).toEqual(['PgUp', 'P']);
     expect(within(row).queryByRole('button', { name: /^恢复默认：/ })).toBeNull();
     expect(readShortcutConfig()).toEqual(defaultShortcutConfig());
   });
@@ -226,6 +235,7 @@ describe('SettingsPage 常规分区', () => {
   it('SET-11: AI 发送 only accepts Enter combos', () => {
     const warn = vi.spyOn(Message, 'warning');
     renderPage();
+    fireEvent.click(within(shortcutRow('回复中插入指令')).getByRole('button', { name: '移除 Ctrl+Enter' }));
     const sendRow = shortcutRow('发送消息');
     fireEvent.click(addButton(sendRow));
     press('k', { ctrlKey: true });

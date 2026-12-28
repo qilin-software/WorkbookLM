@@ -12,6 +12,7 @@ import { MarkdownContent } from '../components/markdown/MarkdownRenderer';
 import { questionsToMarkdown } from '../lib/aiContext';
 import { useRegisterPageContext } from '../hooks/useRegisterPageContext';
 import { AdvancedQuestionSelector } from '../components/AdvancedQuestionSelector';
+import { QuestionNumberJumpDialog } from '../components/QuestionNumberJumpDialog';
 import { questionTypeColor, questionTypeLabel } from '../lib/quiz';
 import { AddToPlanModal } from '../components/AddToPlanModal';
 import { CompletePlanButton } from '../components/CompletePlanButton';
@@ -25,6 +26,7 @@ import type { CurveEntry, CurveItemState } from '../lib/sessionCurve';
 import { usePersistSlice } from '../hooks/useViewState';
 import { captureIdSet, putScoped, readIdSet, readPageSlice } from '../lib/viewState';
 import { describeAccelerator, describeAccelerators, resolveShortcutAction } from '../lib/shortcuts';
+import { gridDirection, gridHints, gridNeighborIndex, optionActions } from '../lib/questionNavigation';
 import { clearQuizProgress, loadQuizProgress, saveQuizProgress, type AnsweredQuestionState } from '../lib/practiceProgress';
 
 const { Text } = Typography;
@@ -72,13 +74,18 @@ export function QuizPage({ contextActive = true }: { contextActive?: boolean } =
   const [searchParams] = useSearchParams();
   const { setSessionId } = useSessionStore();
   const setAiOpen = useUiStore((state) => state.setAiOpen);
-  // 底部快捷键提示跟随「设置 → 常规 → 快捷键」里的当前绑定；数字选选项固定
+  // 底部快捷键提示跟随「设置 → 常规 → 快捷键」里的当前绑定
   const shortcutConfig = useUiStore((state) => state.shortcutConfig);
+  const [jumpDialogVisible, setJumpDialogVisible] = useState(false);
   const shortcutHint = useMemo(() => {
-    const parts = ['数字 1-4 选择'];
+    const parts: string[] = [];
     if (shortcutConfig.quizSubmit.length) parts.push(`${describeAccelerators(shortcutConfig.quizSubmit, '/')} 提交`);
-    if (shortcutConfig.quizPrev.length) parts.push(`${describeAccelerators(shortcutConfig.quizPrev, '/')} 上一题`);
-    if (shortcutConfig.quizNext.length) parts.push(`${describeAccelerators(shortcutConfig.quizNext, '/')} 下一题`);
+    const prevKeys = shortcutConfig.quizPrev;
+    const nextKeys = shortcutConfig.quizNext.filter(key => !shortcutConfig.quizSubmit.includes(key));
+    if (prevKeys.length) parts.push(`${describeAccelerators(prevKeys, '/')} 上一题`);
+    if (nextKeys.length) parts.push(`${describeAccelerators(nextKeys, '/')} 下一题`);
+    parts.push(...gridHints(shortcutConfig, 'quiz'));
+    if (shortcutConfig.quizJump.length) parts.push(`${describeAccelerators(shortcutConfig.quizJump, '/')} 按题号跳转`);
     const ai = shortcutConfig.toggleAi[0];
     return `${parts.join('，')}${ai ? ` · ${describeAccelerator(ai)} AI` : ''}`;
   }, [shortcutConfig]);
@@ -209,7 +216,7 @@ export function QuizPage({ contextActive = true }: { contextActive?: boolean } =
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
-      if (!session) return;
+      if (!contextActive || jumpDialogVisible || event.isComposing || !session) return;
       const target = event.target;
       if (target instanceof HTMLElement) {
         if (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable) return;
@@ -221,21 +228,32 @@ export function QuizPage({ contextActive = true }: { contextActive?: boolean } =
           return;
         }
       }
-      if (!result && !event.ctrlKey && !event.metaKey && !event.altKey) {
-        if (question?.type === 'true_false') {
-          if (event.key === '1') { event.preventDefault(); choose('true'); return; }
-          if (event.key === '2') { event.preventDefault(); choose('false'); return; }
-        } else {
-          const option = question?.options[Number(event.key) - 1];
-          if (option) {
-            event.preventDefault();
-            choose(option.key);
-            return;
-          }
+      if (!result && question) {
+        const choice = resolveShortcutAction(event, shortcutConfig, optionActions);
+        const position = optionActions.findIndex(id => id === choice);
+        const value = question.type === 'true_false' ? ['true', 'false'][position] : question.options[position]?.key;
+        if (value !== undefined) {
+          event.preventDefault();
+          choose(value);
+          return;
         }
       }
-      // 未提交时 Enter 提交、→/PgDn/N 可直接切下一题；已提交时 Enter/→/PgDn/N 均切下一题（可在设置 → 常规 → 快捷键改绑）
-      const action = resolveShortcutAction(event, shortcutConfig, result ? ['quizNext', 'quizPrev'] : ['quizSubmit', 'quizNext', 'quizPrev']);
+      const direction = gridDirection(event, shortcutConfig, 'quiz');
+      if (direction) {
+        event.preventDefault();
+        const nextIndex = gridNeighborIndex(index, direction, curveQueue.length, curveQueue);
+        if (nextIndex !== null) jump(nextIndex);
+        return;
+      }
+      // Enter 提交/下一题与可自定义的顺序导航；题号跳转独立于作答状态。
+      const action = resolveShortcutAction(event, shortcutConfig, result
+        ? ['quizNext', 'quizPrev', 'quizJump']
+        : ['quizSubmit', 'quizNext', 'quizPrev', 'quizJump']);
+      if (action === 'quizJump') {
+        event.preventDefault();
+        setJumpDialogVisible(true);
+        return;
+      }
       if (action === 'quizSubmit') {
         event.preventDefault();
         void submit();
@@ -556,10 +574,11 @@ export function QuizPage({ contextActive = true }: { contextActive?: boolean } =
       </div>
       <div className="quiz-nav-bar">
         <Button type="text" className="quiz-nav-btn" icon={<ChevronLeft size={16} />} disabled={index === 0} onClick={previous}>上一题</Button>
-        <Text type="secondary" className="quiz-nav-hint">{shortcutHint}</Text>
+        {!jumpDialogVisible ? <Text type="secondary" className="quiz-nav-hint">{[!result && question ? optionActions.slice(0, question.type === 'true_false' ? 2 : question.options.length).flatMap((id, i) => shortcutConfig[id].length ? [`${describeAccelerators(shortcutConfig[id], '/')} 选${i + 1}`] : []).join('，') : '', shortcutHint].filter(Boolean).join('，')}</Text> : null}
         <Button type="text" className="quiz-nav-btn" disabled={index >= curveQueue.length - 1 && !result} onClick={next}>{index === curveQueue.length - 1 ? '完成' : '下一题'}<ChevronRight size={16} /></Button>
       </div>
     </div></div> : <Empty description="题库中没有可练习的题目" />}
+    <QuestionNumberJumpDialog visible={contextActive && jumpDialogVisible && !!session} maxQuestionNumber={curveQueue.length} onJump={jump} onClose={() => setJumpDialogVisible(false)} />
     <AddToNoteModal question={noteQuestion} visible={noteVisible} onClose={() => setNoteVisible(false)} />
     <AddToPlanModal
       visible={planVisible}

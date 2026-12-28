@@ -64,12 +64,12 @@ const SAMPLE_QUESTIONS: Question[] = [
   }
 ];
 
-function renderQuiz(initialEntry = '/practice'): ReturnType<typeof render> {
+function renderQuiz(initialEntry = '/practice', contextActive = true): ReturnType<typeof render> {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={[initialEntry]}>
-        <QuizPage />
+        <QuizPage contextActive={contextActive} />
       </MemoryRouter>
     </QueryClientProvider>
   );
@@ -179,6 +179,49 @@ describe('QuizPage — 错题标红与下一题交互', () => {
     await screen.findByText('第 2 / 3 题');
     fireEvent.keyDown(window, { key: 'PageDown' });
     await screen.findByText('第 3 / 3 题');
+  });
+
+  it('二维网格模式下方向键按题号格子位置移动（题号 2 向下到 7）', async () => {
+    const gridQuestions = Array.from({ length: 10 }, (_, index) => ({
+      ...SAMPLE_QUESTIONS[index % SAMPLE_QUESTIONS.length],
+      id: 201 + index,
+      stem: `空间题 ${index + 1}`
+    }));
+
+    postMock.mockImplementation((url: string) => url === '/api/quiz/sessions'
+      ? Promise.resolve({ sessionId: '9001', questions: gridQuestions } satisfies QuizSession)
+      : Promise.resolve({}));
+    renderQuiz();
+    await screen.findByText('AI 模型训练必须依赖标注数据。');
+    fireEvent.click(screen.getByRole('button', { name: '开始练习' }));
+    await screen.findByText('第 1 / 10 题');
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    await screen.findByText('第 2 / 10 题');
+    fireEvent.keyDown(window, { key: 'ArrowDown' });
+    await screen.findByText('第 7 / 10 题');
+  });
+
+  it('非当前活动页面不响应 Ctrl+G', async () => {
+    renderQuiz('/practice', false);
+    await startQuiz();
+
+    fireEvent.keyDown(window, { key: 'g', ctrlKey: true });
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('Ctrl+G 打开按题号跳转窗口，输入题号并按 Enter 跳转', async () => {
+    renderQuiz();
+    await startQuiz();
+    expect(document.querySelector('.quiz-nav-hint')?.textContent).toContain('Ctrl+G 按题号跳转');
+    fireEvent.keyDown(window, { key: 'g', ctrlKey: true });
+    const input = await screen.findByRole('spinbutton', { name: '题号' });
+    expect(document.querySelector('.quiz-nav-hint')).toBeNull();
+    fireEvent.change(input, { target: { value: '3' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await screen.findByText('第 3 / 3 题');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.querySelector('.quiz-nav-hint')?.textContent).toContain('Ctrl+G 按题号跳转');
   });
 
   it('判断题支持数字键 1/2 选择，Enter 未提交时提交、提交后切下一题', async () => {
