@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Button, Checkbox, Modal, Radio, Space, Tag } from '@arco-design/web-react';
+import { Button, Checkbox, Message, Modal, Radio, Space, Tag } from '@arco-design/web-react';
 import { get } from '../../lib/api';
 import type { Bank } from '../../lib/types';
 import type { Connections } from '../ai-connections/types';
 import { useImportPreview, type ImportFormat, type ImportMode, type MissingAnswerPolicy } from './useImportPreview';
+import { confirmCancel, ImportProgress, type TaskSnapshot } from './ImportProgress';
 import './import.css';
 
 const modes = { rules: '仅规则', auto: '智能', ai: 'AI' };
@@ -34,6 +35,9 @@ function Diagnostics({ errors = [], warnings = [] }: { errors?: string[]; warnin
 }
 
 export interface ImportPreviewProps {
+  background?: boolean;
+  minimize?: () => void;
+  report?: (snapshot: TaskSnapshot) => void;
   bank: Bank;
   format: ImportFormat;
   file: { name: string; content: string };
@@ -41,7 +45,7 @@ export interface ImportPreviewProps {
   close: () => void;
 }
 
-export function ImportPreviewModal({ bank, format, file, onImported, close }: ImportPreviewProps) {
+export function ImportPreviewModal({ bank, format, file, onImported, close, background, minimize, report }: ImportPreviewProps) {
   const [mode, setMode] = useState<ImportMode>('auto');
   const [policy, setPolicy] = useState<MissingAnswerPolicy>('keep');
   const [accepted, setAccepted] = useState(new Set<number>());
@@ -67,6 +71,26 @@ export function ImportPreviewModal({ bank, format, file, onImported, close }: Im
   const running = preview?.status === 'running';
   const title = result ? '导入完成' : ready ? '核对导入内容' : running ? '正在生成预览' : preview ? '预览失败' : '导入设置';
 
+  const state = failure || preview?.status === 'error' || preview?.errors?.length || (ready && !items.length)
+    ? 'error' : ready ? 'ready' : 'running';
+  const announced = useRef<string>();
+  useEffect(() => {
+    if (!background) return;
+    report?.({ state, preview, failure });
+    if (state === announced.current) return;
+    announced.current = state;
+    if (state === 'ready') Message.success(file.name + ' 已解析，请在「后台任务」中核对并导入');
+    if (state === 'error') Message.warning(file.name + ' 需要处理，请查看「后台任务」');
+  }, [background, state, preview, failure, report, file.name]);
+
+  function hide() {
+    if (confirming) return;
+    if (!minimize || !preview || result) return close();
+    announced.current = state;
+    minimize();
+    Message.info(running ? '已转入后台，可在右上角「后台任务」查看进度' : '已收起，可在右上角「后台任务」重新打开');
+  }
+
   async function begin() {
     if (checking) return;
     if (mode !== 'rules') {
@@ -84,11 +108,17 @@ export function ImportPreviewModal({ bank, format, file, onImported, close }: Im
     void start(format, mode, file.content, allowAi, policy);
   }
 
+  if (background) return null;
+  const managed = minimize && preview && !result;
+
   return <Modal visible title={title} style={{ width: 'min(720px, 94vw)' }} maskClosable={false}
-    closable={!confirming} escToExit={!confirming} onCancel={() => { if (!confirming) close(); }}
+    closable={!confirming} escToExit={!confirming} onCancel={hide}
     footer={<Space>
-      <Button disabled={confirming} onClick={close}>{result ? '完成' : running ? '取消预览' : '取消'}</Button>
+      <Button disabled={confirming} onClick={() => managed ? confirmCancel(file.name, close) : close()}>
+        {managed ? '取消任务' : result ? '完成' : running ? '取消预览' : '取消'}
+      </Button>
       {!preview && <Button type="primary" loading={checking} disabled={mode !== 'rules' && (!allowAi || connections.isFetching)} onClick={() => void begin()}>开始预览</Button>}
+      {managed && <Button disabled={confirming} onClick={hide}>{running ? '后台继续解析' : '收起'}</Button>}
       {running && failure && <Button onClick={retryPoll}>重试获取进度</Button>}
       {ready && !result && <Button type="primary" loading={confirming} disabled={!selected.size} onClick={() => void confirm(accepted)}>确认导入（{selected.size}）</Button>}
     </Space>}>
@@ -133,10 +163,7 @@ export function ImportPreviewModal({ bank, format, file, onImported, close }: Im
           {preview.message || (preview.status === 'error' ? '无法生成预览，请检查文件或更换模式。' : '')}
           {preview.strategy && <Tag>{strategies[preview.strategy] ?? preview.strategy}</Tag>}
         </div>
-        {running && <div>
-          <progress aria-label="预览进度" max={preview.total || 1} value={preview.total > 0 ? preview.completed : undefined} />
-          已处理 {preview.completed} {preview.total > 0 ? '/ ' + preview.total : '（总数未知）'} 批
-        </div>}
+        {running && !failure && <ImportProgress preview={preview} />}
         <Diagnostics errors={preview.errors?.filter(text => text !== preview.message)} warnings={preview.warnings} />
         {ready && (!items.length ? <div>没有可导入的条目。</div> : <>
           <div className="import-selection">

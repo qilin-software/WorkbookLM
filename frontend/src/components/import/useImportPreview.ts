@@ -55,7 +55,7 @@ export function useImportPreview(bankId: number, onImported: () => void) {
   const [confirming, setConfirming] = useState(false);
   const [result, setResult] = useState<Result>();
 
-  // The dialog owns one job. Closing it or switching banks invalidates late responses.
+  // Unmount only when discarding a job, never when hiding the dialog.
   useEffect(() => () => {
     const job = active.current;
     active.current = undefined;
