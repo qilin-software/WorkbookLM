@@ -17,6 +17,7 @@ final class QuestionAiRepair {
     private static final Pattern QUESTION_START = Pattern.compile(
             "(?m)^(?=\\h*(?:#{3}\\h+|(?:第\\h*)?\\d{1,9}[.、．)）题]|---\\h*\\R\\h*type\\h*:))|(?<=\\}),\\s*(?=\\{)");
     private record Batch(QuestionFragment part, String text) {}
+    private boolean rateLimited;
     private final AiService ai;
     private final JsonQuestionParser json;
     private final String format;
@@ -54,6 +55,12 @@ final class QuestionAiRepair {
             String label = label(batch.part(), forceAi) + "AI 第 " + (done + 1) + " 批";
             List<ParsedQuestion> questions = parseBatch(batch.text(), label);
             result.computeIfAbsent(batch.part(), ignored -> new ArrayList<>()).addAll(questions);
+            if (rateLimited) {
+                int remaining = batches.size() - done - 1;
+                errors.add(label + "遇到服务限流（HTTP 429），已停止本次 AI 解析。"
+                        + (remaining > 0 ? "另有 " + remaining + " 批未处理。" : "") + "已保留解析成功的题目，请稍后重试。");
+                break;
+            }
             done++;
             if (progress != null) progress.accept(done, batches.size());
             checkCancelled();
@@ -97,6 +104,10 @@ final class QuestionAiRepair {
                 }
             } catch (RuntimeException ex) {
                 propagateCancellation(ex);
+                if (String.valueOf(ex.getMessage()).matches("(?is).*(?:HTTP\\s*429\\b|Too many requests|Throttling\\.ServiceOverloaded).*")) {
+                    rateLimited = true;
+                    return recovered;
+                }
                 if (attempt == 1) errors.add(label + "重试后仍解析失败："
                         + (ex instanceof IllegalArgumentException ? ex.getMessage() : "AI 服务暂时不可用"));
             }

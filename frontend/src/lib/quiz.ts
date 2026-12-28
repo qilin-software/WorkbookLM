@@ -5,7 +5,9 @@ export function normalizeAnswer(value: string | string[]): string {
   return [...new Set(values.map((item) => item.trim().toUpperCase()).filter(Boolean))].sort().join(',');
 }
 
-export function isAnswerCorrect(type: QuestionType, answer: string, expected: string): boolean {
+export function isAnswerCorrect(type: QuestionType, answer: string, expected?: string | null): boolean | null {
+  if (type === 'essay') return false;
+  if (!expected?.trim()) return null;
   if (type === 'single') return answer.trim().toUpperCase() === expected.trim().toUpperCase();
   if (type === 'multiple') return normalizeAnswer(answer) === normalizeAnswer(expected);
   if (type === 'fill') return normalizeFillAnswer(answer) === normalizeFillAnswer(expected);
@@ -19,6 +21,13 @@ export function normalizeTrueFalse(value: string): 'true' | 'false' | undefined 
   if (['true', 't', '1', '对', '是', '正确'].includes(normalized)) return 'true';
   if (['false', 'f', '0', '错', '否', '错误'].includes(normalized)) return 'false';
   return undefined;
+}
+
+export function displayAnswer(type: QuestionType, answer?: string): string {
+  const value = answer?.trim() ?? '';
+  if (type !== 'true_false' || !value) return value;
+  const normalized = normalizeTrueFalse(value);
+  return normalized === 'true' ? '正确' : normalized === 'false' ? '错误' : value;
 }
 
 export const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {

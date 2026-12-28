@@ -1,6 +1,8 @@
 package com.drillnotebook.app.service;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.List;
@@ -16,6 +18,21 @@ class QuestionTypeRulesTest {
     void acceptsAnswersThatReferenceExistingOptions() {
         assertDoesNotThrow(() -> QuestionTypeRules.validate("single", "A", OPTIONS));
         assertDoesNotThrow(() -> QuestionTypeRules.validate("multiple", "B,A", OPTIONS));
+    }
+
+    @Test
+    void emptyKeysAllowSavingButNeverGradeOrRelaxQuestionStructure() {
+        for (String type : List.of("single", "multiple", "fill", "true_false")) {
+            var options = QuestionTypeRules.isChoice(type) ? OPTIONS : List.<Map<String, String>>of();
+            assertEquals("", QuestionTypeRules.canonicalAnswer(type, null));
+            assertDoesNotThrow(() -> QuestionTypeRules.validate(type, "  ", options));
+            assertNull(QuestionTypeRules.deterministicCorrect(type, "true", null));
+        }
+        assertThrows(IllegalArgumentException.class, () -> QuestionTypeRules.validate("single", "", OPTIONS.subList(0, 1)));
+        assertThrows(IllegalArgumentException.class, () -> QuestionTypeRules.validate("multiple", "", List.of(OPTIONS.get(0), OPTIONS.get(0))));
+        assertThrows(IllegalArgumentException.class, () -> QuestionTypeRules.validate("fill", "", OPTIONS));
+        assertThrows(IllegalArgumentException.class, () -> QuestionTypeRules.validate("true_false", "maybe", List.of()));
+        assertThrows(IllegalArgumentException.class, () -> QuestionTypeRules.deterministicCorrect("true_false", "maybe", ""));
     }
 
     @Test

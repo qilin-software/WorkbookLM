@@ -255,6 +255,8 @@ describe('BankPage behavior — baseline regression (Task 1)', () => {
       } else {
         expect(dialogOpenTextFile).toHaveBeenCalledWith(extensions);
       }
+      expect(await screen.findByText('缺失答案处理方式')).toBeVisible();
+      expect(screen.getByText('保留题目，答案留空（推荐）')).toBeVisible();
       fireEvent.click(await screen.findByText('仅规则'));
       expect(apiPost).not.toHaveBeenCalled();
       fireEvent.click(screen.getByText('开始预览'));

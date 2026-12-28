@@ -107,6 +107,8 @@ export function BankPage(): JSX.Element {
     invalidateBanksEverywhere();
     void queryClient.invalidateQueries({ queryKey: ['questions', selectedId] });
     void queryClient.invalidateQueries({ queryKey: ['knowledge-questions', selectedId] });
+    void queryClient.invalidateQueries({ queryKey: ['study-questions', selectedId] });
+    void queryClient.invalidateQueries({ queryKey: ['quiz-questions', selectedId] });
   };
 
   const createMutation = useMutation({
@@ -347,7 +349,7 @@ export function BankPage(): JSX.Element {
                   <div id={`question-${question.id}`} className={`dense-content-row question-row ${selectedQuestionIds.includes(question.id) ? 'is-export-selected' : ''}`} key={question.id}>
                     <div className="question-row-top">
                       <div className="selection-line"><Checkbox aria-label={`选择题目：${question.stem}`} checked={selectedQuestionIds.includes(question.id)} onChange={(checked) => setSelectedQuestionIds((ids) => checked ? [...ids, question.id] : ids.filter((id) => id !== question.id))}><span className="route-workspace__sr-only">{`选择题目：${question.stem}`}</span></Checkbox><MarkdownContent className="question-stem" value={question.stem} /></div>
-                      <Space><Tag color={questionTypeColor(question.type)}>{questionTypeLabel(question.type)}</Tag><Button type="text" size="mini" icon={<Edit3 size={14} />} onClick={() => { setEditingQuestion(question); setQuestionEditorVisible(true); }} aria-label="编辑题目" /><Popconfirm title="删除这道题？" onOk={() => deleteQuestionMutation.mutate(question.id)}><Button type="text" status="danger" size="mini" icon={<Trash2 size={14} />} aria-label="删除题目" /></Popconfirm></Space>
+                      <Space>{question.type !== 'essay' && !question.answer?.trim() && <Tag>待补答案</Tag>}<Tag color={questionTypeColor(question.type)}>{questionTypeLabel(question.type)}</Tag><Button type="text" size="mini" icon={<Edit3 size={14} />} onClick={() => { setEditingQuestion(question); setQuestionEditorVisible(true); }} aria-label="编辑题目" /><Popconfirm title="删除这道题？" onOk={() => deleteQuestionMutation.mutate(question.id)}><Button type="text" status="danger" size="mini" icon={<Trash2 size={14} />} aria-label="删除题目" /></Popconfirm></Space>
                     </div>
                     <div className="question-options">{question.options.map((option) => <div className="question-option" key={option.key}><strong>{option.key}.</strong><MarkdownContent inline value={option.text} /></div>)}</div>
                     {question.chapter && <Text type="secondary">章节：{question.chapter}</Text>}

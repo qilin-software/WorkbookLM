@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.drillnotebook.app.config.DatabaseInitializer;
 import com.drillnotebook.app.model.QuestionRecord;
+import com.drillnotebook.app.service.QuizService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.file.Files;
 import java.util.List;
@@ -108,6 +109,39 @@ class QuestionWrongBookTest {
         assertEquals(2, book.size());
         assertEquals(b, book.get(0).id, "错误次数多的排前");
         assertEquals(a, book.get(1).id);
+    }
+
+    @Test
+    void ungradedAnswersSurviveKeyEditsWithoutChangingWrongBookOrStreak() throws Exception {
+        long id = questions.insert(bankId, "true_false", "判断", "[]", "", "解析", 3, "[]", null, null, null, null);
+        QuizService quiz = new QuizService(questions, null);
+        String session = (String) quiz.start(Map.of("questionIds", List.of(id))).get("sessionId");
+        var answer = Map.<String, Object>of("questionId", id, "userAnswer", "false");
+        var result = quiz.submit(session, answer);
+        assertEquals("ungraded", result.get("gradingStatus"));
+        assertEquals("解析", result.get("analysis"));
+        assertTrue(result.containsKey("isCorrect") && result.get("isCorrect") == null);
+        assertEquals("false", questions.sessionAnswers(session).get(0).get("userAnswer"));
+        assertFalse(inBook(id));
+
+        questions.update(id, Map.of("answer", "正确"));
+        assertEquals(false, quiz.submit(session, answer).get("isCorrect"));
+        assertEquals(2, bookRow(id).get("attemptCount"));
+        assertEquals(1, bookRow(id).get("gradedCount"));
+        assertEquals(1.0, bookRow(id).get("errorRate"));
+        questions.update(id, Map.of("answer", "false"));
+        assertEquals(true, quiz.submit(session, answer).get("isCorrect"));
+        questions.update(id, Map.of("answer", " "));
+        quiz.submit(session, answer);
+        assertEquals(0.5, bookRow(id).get("errorRate"));
+        var summary = quiz.summary(session);
+        assertEquals(4, summary.get("answered"));
+        assertEquals(2L, summary.get("ungraded"));
+        assertEquals(1L, summary.get("wrong"));
+        assertEquals(1L, summary.get("correct"));
+        questions.update(id, Map.of("answer", "false"));
+        quiz.submit(session, answer);
+        assertFalse(inBook(id));
     }
 
     @Test

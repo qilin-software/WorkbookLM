@@ -166,7 +166,6 @@ public class QuestionRepository {
     static final String WRONG_MEMBERSHIP_SQL = """
                 LEFT JOIN (
                     SELECT question_id,
-                           COUNT(*) AS attempt_count,
                            SUM(CASE WHEN is_correct = 0 THEN 1 ELSE 0 END) AS wrong_count,
                            MAX(CASE WHEN is_correct = 0 THEN id END) AS last_wrong_id,
                            MAX(CASE WHEN is_correct = 0 THEN answered_at END) AS last_wrong_at
@@ -195,9 +194,12 @@ public class QuestionRepository {
             Map<String, Object> stat = stats.getOrDefault(question.id, Map.of());
             int wrongCount = ((Number) stat.getOrDefault("wrongCount", 0)).intValue();
             int attemptCount = ((Number) stat.getOrDefault("attemptCount", 0)).intValue();
+            // 未判分记录计入作答次数，但不参与错误率。
+            int gradedCount = wrongCount + ((Number) stat.getOrDefault("correctCount", 0)).intValue();
+            row.put("gradedCount", gradedCount);
             row.put("wrongCount", wrongCount);
             row.put("attemptCount", attemptCount);
-            row.put("errorRate", attemptCount > 0 ? Math.round(wrongCount * 10000.0 / attemptCount) / 10000.0 : 0);
+            row.put("errorRate", gradedCount > 0 ? Math.round(wrongCount * 10000.0 / gradedCount) / 10000.0 : 0);
             rows.add(row);
         }
         return rows;

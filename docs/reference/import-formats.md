@@ -109,6 +109,8 @@ PDF 不再因为题数少于 3 道就强制调用模型。按题检查答案与�
 
 重复项默认不选；已勾选的题目在保存时再次去重。取消预览不会入库。预览保存在内存，停止访问约 30 分钟或应用重启后需要重新解析。
 
+**缺失答案处理方式**（题库 Markdown、JSON、PDF）：默认保留题目并留空；选择跳过时计入跳过数。智能或 AI 模式下可单独授权生成参考答案，逐题勾选「已核对，采纳此答案」才会保存，未采纳或生成失败一律留空。已有答案不参与生成。空答案的客观题不自动判错。
+
 ### 1.6 参考活模板
 
 `backend/src/test/resources/fixtures/pdf/sample-for-import-test.pdf` 是按版式 Y 造的活模板——题号 `1./2./3./4.` 开头、选项每行独占、`答案：`、`解析：`——实测走规则路径 4 题全解析活（single / multiple / fill / true_false 四种题型全到位），可作为 PDF 格式的参照样本。
@@ -185,7 +187,7 @@ PDF 不再因为题数少于 3 道就强制调用模型。按题检查答案与�
 | `type` | string | ✅ | `single` / `multiple` / `fill` / `true_false` / `essay` 五选一 |
 | `stem` | string | ✅ | 题干，不能为空 |
 | `options` | array | 选择题必填 | `[{"key":"A","text":"..."}, ...]`，至少 2 项 |
-| `answer` | string | 除 essay 外必填 | single 单字母 `B`；multiple 逗号分隔 `A,C`；true_false `true`/`false`；fill 文本 |
+| `answer` | string | 可留空 | single 单字母 `B`；multiple 逗号分隔 `A,C`；true_false `true`/`false`；fill 文本 |
 | `analysis` | string | 可选 | 解析 |
 | `difficulty` | int | 可选，默认 3 | 1-5 整数，越界报错 |
 | `tags` | array | 可选 | `["java","basics"]` |
@@ -200,7 +202,7 @@ PDF 不再因为题数少于 3 道就强制调用模型。按题检查答案与�
 - 选择题 `options` 不是数组或 <2 项 → 「选择题至少需要两个选项」
 - `options` 元素不是对象或缺 `key`/`text` → 「第 N 题的选项格式不合法」
 - `difficulty` 不是 1-5 整数 → 「第 N �题难度必须是 1 到 5 的整数」
-- 选择题没 `answer` → 校验失败
+- 缺失 `answer` 时默认保留题目并留空；选择题仍需至少两个有效选项。
 - JSON 本身不合法 → 「JSON 格式不合法：...」
 
 ### 2.5 字段名大小写注意

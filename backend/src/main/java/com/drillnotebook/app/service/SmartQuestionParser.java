@@ -15,7 +15,9 @@ import org.springframework.stereotype.Service;
 
 @Service
 public class SmartQuestionParser {
-    public record Item(ParsedQuestion question, String source) {}
+    public record Item(ParsedQuestion question, String source, boolean reviewRequired) {
+        public Item(ParsedQuestion question, String source) { this(question, source, false); }
+    }
     public record Result(List<Item> items, List<String> errors, List<String> warnings, String strategy) {}
 
     private static final Pattern FRONTMATTER = Pattern.compile("(?m)^---\\h*\\R(?:\\h*\\R)*\\h*[\\w-]+\\h*:");
@@ -83,7 +85,7 @@ public class SmartQuestionParser {
         for (QuestionFragment part : parts) {
             checkCancelled();
             if (part.question() != null) {
-                items.add(new Item(part.question(), "rules"));
+                items.add(new Item(part.question(), "rules", part.reviewRequired()));
                 continue;
             }
             for (ParsedQuestion question : repairs.getOrDefault(part, List.of())) {
@@ -137,11 +139,9 @@ public class SmartQuestionParser {
 
         List<QuestionFragment> result = new ArrayList<>();
         for (var block : adapter.blocks(text)) {
-            if (!block.answered()) {
-                result.add(QuestionFragment.failed(block.number(), block.raw(), "缺少答案，题型置信度低"));
-            } else {
-                result.add(QuestionFragment.parse(block.number(), block.raw(), () -> markdown.parse(block.markdown()).get(0)));
-            }
+            var fragment = QuestionFragment.parse(block.number(), block.raw(), () -> markdown.parse(block.markdown()).get(0));
+            result.add(block.reviewRequired() && fragment.question() != null
+                    ? new QuestionFragment(block.number(), block.raw(), fragment.question(), null, true) : fragment);
         }
         if (result.isEmpty() || result.stream().anyMatch(part -> part.question() == null)) {
             warnings.add("部分题目结构不完整，规则解析置信度低，请核对原文");

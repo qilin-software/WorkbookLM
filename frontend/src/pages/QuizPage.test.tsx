@@ -28,6 +28,7 @@ vi.mock('../lib/study', async (importOriginal) => {
   };
 });
 
+import { QuestionStudyPage } from './QuestionStudyPage';
 import { QuizPage } from './QuizPage';
 
 const SAMPLE_BANKS: Bank[] = [{ id: 1, name: '人工智能题库', questionCount: 3 }];
@@ -114,6 +115,41 @@ async function startQuiz(): Promise<void> {
 }
 
 describe('QuizPage — 错题标红与下一题交互', () => {
+  it('未判分保留选择和解析，不标对错、不重现、不自动评分', async () => {
+    renderQuiz();
+    await startQuiz();
+    const selected = screen.getByRole('button', { name: /错误/ });
+    fireEvent.click(selected);
+    postMock.mockResolvedValueOnce({ isCorrect: null, gradingStatus: 'ungraded', correctAnswer: '', analysis: '独立解析' });
+    fireEvent.click(screen.getByRole('button', { name: '提交答案' }));
+    await screen.findByText(/暂无标准答案/);
+    expect(screen.getByText('独立解析')).toBeInTheDocument();
+    expect(selected).toHaveClass('selected');
+    expect(document.querySelector('.quiz-option.wrong, .quiz-option.correct, .feedback-wrong, .feedback-correct')).toBeNull();
+    expect(document.querySelectorAll('.palette-item')).toHaveLength(3);
+    expect(document.querySelector('.palette-item.current')).toHaveClass('ungraded');
+    expect(screen.queryByText('移出错题本')).toBeNull();
+    expect(completeStudyMock).toHaveBeenCalledOnce();
+    const sync = completeStudyMock.mock.calls[0][0];
+    expect(sync.quality).toBeUndefined();
+    expect(sync.isCorrect).toBeUndefined();
+    expect(sync.forceAdvance).toBe(false);
+  });
+
+  it('背题揭示缺答案的选项时不标错，保留自主评分', async () => {
+    getMock.mockImplementation(async (url: string) => url === '/api/banks' ? SAMPLE_BANKS : [{ ...SAMPLE_QUESTIONS[1], answer: '' }]);
+    render(<QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={['/memorize?questionIds=102']}><QuestionStudyPage /></MemoryRouter>
+    </QueryClientProvider>);
+    fireEvent.click(await screen.findByText('损失函数'));
+    fireEvent.click(screen.getByRole('button', { name: '揭示答案' }));
+    await screen.findByText(/暂无标准答案/);
+    expect(document.querySelector('.quiz-option.wrong, .quiz-option.correct')).toBeNull();
+    expect(completeStudyMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('会'));
+    expect(completeStudyMock).toHaveBeenCalledWith(expect.objectContaining({ resourceId: 102, quality: 4 }));
+  });
+
   it('答错判断题时，题号面板标红且错题重现后原题号仍保持红色、重现题以未作答开始', async () => {
     renderQuiz();
     await startQuiz();

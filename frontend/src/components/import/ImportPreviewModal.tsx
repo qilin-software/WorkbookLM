@@ -4,7 +4,7 @@ import { Button, Checkbox, Modal, Radio, Space, Tag } from '@arco-design/web-rea
 import { get } from '../../lib/api';
 import type { Bank } from '../../lib/types';
 import type { Connections } from '../ai-connections/types';
-import { useImportPreview, type ImportFormat, type ImportMode } from './useImportPreview';
+import { useImportPreview, type ImportFormat, type ImportMode, type MissingAnswerPolicy } from './useImportPreview';
 import './import.css';
 
 const modes = { rules: '仅规则', auto: '智能', ai: 'AI' };
@@ -33,7 +33,7 @@ function Diagnostics({ errors = [], warnings = [] }: { errors?: string[]; warnin
   </ul>;
 }
 
-interface Props {
+export interface ImportPreviewProps {
   bank: Bank;
   format: ImportFormat;
   file: { name: string; content: string };
@@ -41,8 +41,10 @@ interface Props {
   close: () => void;
 }
 
-export function ImportPreviewModal({ bank, format, file, onImported, close }: Props) {
+export function ImportPreviewModal({ bank, format, file, onImported, close }: ImportPreviewProps) {
   const [mode, setMode] = useState<ImportMode>('auto');
+  const [policy, setPolicy] = useState<MissingAnswerPolicy>('keep');
+  const [accepted, setAccepted] = useState(new Set<number>());
   const [consent, setConsent] = useState<string>();
   const [checking, setChecking] = useState(false);
   const [changed, setChanged] = useState(false);
@@ -59,6 +61,7 @@ export function ImportPreviewModal({ bank, format, file, onImported, close }: Pr
   const model = target(connections.data);
   const allowAi = mode !== 'rules' && !!model && model.key === consent && !connections.isError;
   const items = preview?.items ?? [];
+  const reviewCount = items.filter(item => item.reviewRequired).length;
   const duplicates = items.filter(item => item.duplicate).length;
   const ready = preview?.status === 'ready';
   const running = preview?.status === 'running';
@@ -78,7 +81,7 @@ export function ImportPreviewModal({ bank, format, file, onImported, close }: Pr
         return;
       }
     }
-    void start(format, mode, file.content, allowAi);
+    void start(format, mode, file.content, allowAi, policy);
   }
 
   return <Modal visible title={title} style={{ width: 'min(720px, 94vw)' }} maskClosable={false}
@@ -87,24 +90,37 @@ export function ImportPreviewModal({ bank, format, file, onImported, close }: Pr
       <Button disabled={confirming} onClick={close}>{result ? '完成' : running ? '取消预览' : '取消'}</Button>
       {!preview && <Button type="primary" loading={checking} disabled={mode !== 'rules' && (!allowAi || connections.isFetching)} onClick={() => void begin()}>开始预览</Button>}
       {running && failure && <Button onClick={retryPoll}>重试获取进度</Button>}
-      {ready && !result && <Button type="primary" loading={confirming} disabled={!selected.size} onClick={() => void confirm()}>确认导入（{selected.size}）</Button>}
+      {ready && !result && <Button type="primary" loading={confirming} disabled={!selected.size} onClick={() => void confirm(accepted)}>确认导入（{selected.size}）</Button>}
     </Space>}>
     <div className="import-preview">
       <div className="import-destination">{file.name} → {bank.name} · {format === 'knowledge' ? '知识点' : '题目'}</div>
       {!preview && <>
         <Radio.Group type="button" value={mode} disabled={checking} onChange={(next: ImportMode) => {
+          if (next === 'rules' && policy === 'generate') setPolicy('keep');
           setMode(next); setConsent(undefined); setChanged(false);
         }}>
           {Object.entries(modes).map(([value, label]) => <Radio value={value} key={value}>{label}</Radio>)}
         </Radio.Group>
         <div>{mode === 'rules' ? '按文件格式解析，不向 AI 发送内容。' : mode === 'auto' ? '优先按规则解析，遇到异常时由 AI 辅助处理。' : '由 AI 解析文件原文。'}</div>
+        {format !== 'knowledge' && <fieldset className="import-answers">
+          <legend>缺失答案处理方式</legend>
+          <Radio.Group direction="vertical" value={policy} disabled={checking} onChange={(next: MissingAnswerPolicy) => {
+            setPolicy(next); setConsent(undefined);
+          }}>
+            <Radio value="keep">保留题目，答案留空（推荐）</Radio>
+            <Radio value="generate" disabled={mode === 'rules'}>使用 AI 生成参考答案，待人工确认</Radio>
+            <Radio value="skip">跳过没有答案的题目</Radio>
+          </Radio.Group>
+          {mode === 'rules' && <small>生成参考答案需要切换到智能或 AI 模式。</small>}
+          {policy === 'generate' && <small>每道缺答案的题目会单独请求模型。未采纳或生成失败的答案将留空。</small>}
+        </fieldset>}
         {mode !== 'rules' && (connections.isError ? <div role="alert">无法读取导入模型。<Button size="small" onClick={() => void connections.refetch()}>重试</Button></div>
           : model ? <div className="import-permission">
             <strong>导入模型：{model.label}</strong>
             {changed && <div role="alert">模型配置已更改，请重新核对并授权。</div>}
             <Checkbox checked={allowAi} disabled={checking || connections.isFetching} onChange={checked => {
               setConsent(checked ? model.key : undefined); setChanged(false);
-            }}>我允许将本次文件的原文或异常片段发送给上述导入模型</Checkbox>
+            }}>我允许将本次文件的原文或异常片段发送给上述导入模型{policy === 'generate' ? '，并发送缺答案的题目生成参考答案' : ''}</Checkbox>
           </div> : <div>{connections.isFetching ? '正在读取导入模型…' : '未找到导入模型，请在 AI 连接中配置，或选择仅规则。'}</div>)}
       </>}
       {failure && <div role="alert">{failure}</div>}
@@ -125,18 +141,32 @@ export function ImportPreviewModal({ bank, format, file, onImported, close }: Pr
         {ready && (!items.length ? <div>没有可导入的条目。</div> : <>
           <div className="import-selection">
             <Checkbox checked={selected.size === items.length} indeterminate={selected.size > 0 && selected.size < items.length} disabled={confirming}
-              onChange={checked => setSelected(new Set(checked ? items.map(item => item.index) : []))}>全选</Checkbox>
-            <span>已选 {selected.size} / {items.length} · 重复 {duplicates} 条（默认不选）</span>
+              onChange={checked => { setSelected(new Set(checked ? items.map(item => item.index) : [])); if (!checked) setAccepted(new Set()); }}>全选</Checkbox>
+            <span>已选 {selected.size} / {items.length} · 重复 {duplicates} 条{reviewCount > 0 && ` · 需核对 ${reviewCount} 条`}（默认不选）</span>
           </div>
           <ol className="import-items">{items.map(item => <li key={item.index}>
             <Checkbox checked={selected.has(item.index)} disabled={confirming} onChange={checked => {
               const next = new Set(selected);
               if (checked) next.add(item.index); else next.delete(item.index);
               setSelected(next);
-            }}>{item.title || '条目 ' + item.index}</Checkbox>
+              if (!checked) setAccepted(prev => { const copy = new Set(prev); copy.delete(item.index); return copy; });
+            }}>{item.title?.split('【阅读材料】')[0].trim() || '条目 ' + item.index}</Checkbox>
             <Tag color={item.source === 'ai' ? 'arcoblue' : undefined}>{item.source === 'ai' ? 'AI' : '规则'}</Tag>
             {item.duplicate && <Tag color="orange">重复</Tag>}
+            {item.missingAnswer && (policy === 'keep' ? <Tag>答案留空</Tag> : <Tag color="orange">缺少答案</Tag>)}
+            {item.reviewRequired && <Tag color="orange">需核对原题或配套材料</Tag>}
+            {item.title?.includes('【阅读材料】') && <details className="import-detail">
+              <summary>查看阅读材料</summary>{item.title.slice(item.title.indexOf('【阅读材料】') + '【阅读材料】'.length).trim()}
+            </details>}
             {item.detail && <div className="import-detail">{item.detail}</div>}
+            {item.suggestedAnswer && <div className="import-suggestion">
+              <div>AI 参考答案：{item.suggestedAnswer}</div>
+              <Checkbox checked={accepted.has(item.index)} disabled={confirming || !selected.has(item.index)} onChange={checked => {
+                const next = new Set(accepted);
+                if (checked) next.add(item.index); else next.delete(item.index);
+                setAccepted(next);
+              }}>已核对，采纳此答案</Checkbox>
+            </div>}
           </li>)}</ol>
         </>)}
       </>}

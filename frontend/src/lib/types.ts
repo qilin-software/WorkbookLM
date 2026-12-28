@@ -25,6 +25,7 @@ export interface Question {
 export interface WrongBookEntry extends Question {
   wrongCount: number;
   attemptCount: number;
+  gradedCount?: number;
   errorRate: number;
 }
 

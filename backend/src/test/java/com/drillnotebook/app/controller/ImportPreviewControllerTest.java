@@ -86,6 +86,31 @@ class ImportPreviewControllerTest {
         }
     }
 
+    @Test void missingAnswersAreKeptUnlessExplicitlySkipped() throws Exception {
+        String file = """
+                [{"type":"true_false","stem":"没有答案"},{"type":"fill","stem":"有答案","answer":"12"}]
+                """;
+        String url = start("json", file);
+        var rows = ready(url).get("items");
+        assertEquals(2, rows.size());
+        assertTrue(rows.get(0).path("missingAnswer").asBoolean());
+        assertTrue(http.postForEntity(url + "/confirm", Map.of("indices", List.of(0), "acceptedAnswers", List.of(0)), String.class).getStatusCode().is4xxClientError());
+        assertEquals(1, http.postForObject(url + "/confirm", Map.of("indices", List.of(0)), JsonNode.class).get("imported").asInt());
+        assertEquals("", questions.findByBank(bank).get(0).toMap(true).get("answer"));
+        var body = Map.of("format", "json", "mode", "rules", "content", file, "missingAnswerPolicy", "skip");
+        var second = path + "/" + http.postForObject(path, body, JsonNode.class).get("jobId").asText();
+        assertEquals(1, ready(second).get("items").size());
+        var result = http.postForObject(second + "/confirm", Map.of("indices", List.of(0)), JsonNode.class);
+        assertEquals(1, result.get("skipped").asInt());
+        assertEquals(0, result.get("failed").asInt());
+        assertEquals(2, questions.findByBank(bank).size());
+    }
+
+    @Test void rulesModeCannotGenerateAnswersEvenIfAuthorizationIsForged() {
+        var body = Map.of("format", "json", "mode", "rules", "content", JSON, "missingAnswerPolicy", "generate", "allowAi", true);
+        assertEquals(HttpStatus.BAD_REQUEST, http.postForEntity(path, body, String.class).getStatusCode());
+    }
+
     @Test void directImportCountsInvalidRowsEvenIfAiIsUnavailable() {
         JsonNode result = http.postForObject(path.replace("/preview", "/json"), Map.of("content", JSON), JsonNode.class);
         assertEquals(2, result.required("imported").asInt());

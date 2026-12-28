@@ -23,14 +23,14 @@ public final class QuestionTypeRules {
     public static String canonicalAnswer(String type, String value) {
         String answer = value == null ? "" : value.trim();
         if ("essay".equals(type)) return answer;
-        if (answer.isBlank()) throw new IllegalArgumentException("该题型必须提供答案");
+        if (answer.isBlank()) return "";
         if ("true_false".equals(type)) return canonicalTrueFalse(answer);
         if (isChoice(type)) return answer.toUpperCase(Locale.ROOT);
         return answer;
     }
 
     public static void validate(String type, String answer, List<? extends Map<?, ?>> options) {
-        requireType(type);
+        type = requireType(type);
         if (isChoice(type)) {
             if (options == null || options.size() < 2) throw new IllegalArgumentException("选择题至少需要两个选项");
             Set<String> keys = new HashSet<>();
@@ -43,6 +43,7 @@ public final class QuestionTypeRules {
                 if (!keys.add(key)) throw new IllegalArgumentException("选项键不能重复");
                 if (text.isBlank()) throw new IllegalArgumentException("选项内容不能为空");
             }
+            if (answer == null || answer.isBlank()) return;
             String canonical = "multiple".equals(type) ? normalizeMultiple(answer) : normalizeChoice(answer);
             List<String> answers = java.util.Arrays.stream(canonical.split(","))
                     .map(String::trim).filter(item -> !item.isBlank()).toList();
@@ -54,8 +55,14 @@ public final class QuestionTypeRules {
         canonicalAnswer(type, answer);
     }
 
-    public static boolean deterministicCorrect(String type, String userAnswer, String expectedAnswer) {
-        return switch (requireType(type)) {
+    /** A missing objective key is ungraded, never a match or a mismatch. */
+    public static Boolean deterministicCorrect(String type, String userAnswer, String expectedAnswer) {
+        type = requireType(type);
+        if (!"essay".equals(type) && (expectedAnswer == null || expectedAnswer.isBlank())) {
+            if ("true_false".equals(type)) canonicalTrueFalse(userAnswer);
+            return null;
+        }
+        return switch (type) {
             case "single" -> normalizeChoice(userAnswer).equals(normalizeChoice(expectedAnswer));
             case "multiple" -> normalizeMultiple(userAnswer).equals(normalizeMultiple(expectedAnswer));
             case "fill" -> normalizeFill(userAnswer).equals(normalizeFill(expectedAnswer));

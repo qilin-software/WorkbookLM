@@ -32,7 +32,7 @@ class SmartQuestionParserTest {
 
     @Test
     void autoOnlySendsInvalidObjectAndNeverReplacesFollowingRule() {
-        String bad = "{\"type\":\"fill\",\"stem\":\"broken\"}";
+        String bad = "{\"type\":\"unknown\",\"stem\":\"broken\"}";
         when(ai.parseQuestionsFromText(bad, "pw", "json")).thenReturn("[" + fill("fixed") + ","
                 + fill("later").replace("ok", "wrong") + "]");
         var result = parser.parse("json", "auto", "[" + fill("first") + "," + bad + "," + fill("later") + "]", "pw", null);
@@ -64,14 +64,14 @@ class SmartQuestionParserTest {
     }
 
     @Test
-    void pdfUsesPrintedNumbersAndOnlySendsLowConfidenceText() {
+    void pdfKeepsMissingAnswersWithoutSendingToAi() {
         when(pdf.extract(new byte[]{1})).thenReturn("7. 可靠题目\nA. 一\nB. 二\n19. 残缺\n参考答案\n7. B  说明");
-        when(ai.parseQuestionsFromText("19. 残缺", "pw", "pdf")).thenReturn("[]");
         var result = parser.parse("pdf", "auto", "AQ==", "pw", null);
-        assertEquals(1, result.items().size());
+        assertEquals(2, result.items().size());
         assertEquals("B", result.items().get(0).question().answer());
-        assertTrue(result.errors().get(0).contains("第 19 题"));
-        verify(ai, times(2)).parseQuestionsFromText("19. 残缺", "pw", "pdf");
+        assertEquals("", result.items().get(1).question().answer());
+        assertTrue(result.warnings().isEmpty(), () -> result.warnings().toString());
+        verifyNoInteractions(ai);
     }
 
     @Test
@@ -151,5 +151,56 @@ class SmartQuestionParserTest {
         assertEquals(1, result.items().size());
         assertTrue(result.errors().stream().anyMatch(e -> e.contains("第 2 题") && e.contains("截断")));
         verifyNoInteractions(ai);
+    }
+    @Test
+    void cetPaperSeparatesListeningChoicesReadingPassagesAndTranslation() throws Exception {
+        try (var stream = getClass().getResourceAsStream("/fixtures/六级真题.md")) {
+            String text = new String(stream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            when(pdf.extract(any())).thenReturn(text);
+            var result = parser.parse("pdf", "auto", "AQ==", null, null);
+            assertEquals(45, result.items().size(), result.errors().toString());
+            var first = result.items().get(0);
+            assertTrue(first.reviewRequired());
+            assertEquals("single", first.question().type());
+            assertEquals(4, first.question().options().size());
+            assertEquals("Met the computer technician.", first.question().options().get(0).get("text"));
+            assertFalse(result.items().get(24).question().options().get(3).get("text").contains("Reading Comprehension"));
+            var q50 = result.items().get(39).question();
+            assertTrue(q50.stem().contains("Nationally"));
+            assertFalse(q50.stem().contains("Passage Two"));
+            assertEquals("Pressuring schools to reduce unexcused ones.", q50.options().get(3).get("text"));
+            var last = result.items().get(44).question();
+            assertTrue(last.stem().contains("passion"));
+            assertFalse(last.options().get(3).get("text").contains("Translation"));
+            verifyNoInteractions(ai);
+        }
+    }
+
+    @Test
+    void flattenedPdfRecognizesInlineAndWrappedChoicesWithoutSplittingUS() {
+        when(pdf.extract(any())).thenReturn("1. A) One B) Two C) Three D) Four 2. A) First B) Second\nC) Third D) Fourth\n"
+                + "46. What is the U.S. policy? A) Some\nwords B) More C) Less D) None Passage Two Questions 51 to 55 are based on the following passage.\n"
+                + "A new article.\n51. Why? A) aa B) bb C) cc D) dd Part IV Translation (30 minutes) Directions: translate.");
+        var result = parser.parse("pdf", "auto", "AQ==", null, null);
+        assertEquals(4, result.items().size());
+        var reading = result.items().get(2).question();
+        assertEquals("What is the U.S. policy?", reading.stem());
+        assertEquals("Some words", reading.options().get(0).get("text"));
+        assertEquals("None", reading.options().get(3).get("text"));
+        assertTrue(result.items().get(3).question().stem().contains("A new article."));
+        assertEquals("dd", result.items().get(3).question().options().get(3).get("text"));
+        verifyNoInteractions(ai);
+    }
+
+    @Test
+    void rateLimitStopsFurtherBatchesAndReportsOnce() {
+        when(ai.importChunkChars()).thenReturn(3);
+        when(ai.parseQuestionsFromText(anyString(), any(), anyString())).thenThrow(new IllegalStateException("HTTP 429 · Too many requests"));
+        var result = parser.parse("markdown", "ai", "abcdefghi", null, null);
+        verify(ai).parseQuestionsFromText("abc", null, "markdown");
+        verify(ai, times(1)).parseQuestionsFromText(anyString(), any(), anyString());
+        assertEquals(1, result.errors().size());
+        assertTrue(result.errors().get(0).contains("429"));
+        assertTrue(result.warnings().isEmpty());
     }
 }

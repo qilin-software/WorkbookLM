@@ -165,7 +165,7 @@ export function WrongPage(): JSX.Element {
                   sorter: (a: WrongBookEntry, b: WrongBookEntry) => a.wrongCount - b.wrongCount,
                   render: (_: unknown, row: WrongBookEntry) => (
                     <Tag color={row.wrongCount >= 3 ? 'red' : row.wrongCount >= 2 ? 'orange' : 'arcoblue'}>
-                      错 {row.wrongCount} / 答 {row.attemptCount}
+                      错 {row.wrongCount} / 已判 {row.gradedCount ?? row.attemptCount}
                     </Tag>
                   )
                 },
@@ -174,7 +174,7 @@ export function WrongPage(): JSX.Element {
                   dataIndex: 'errorRate',
                   width: 90,
                   sorter: (a: WrongBookEntry, b: WrongBookEntry) => a.errorRate - b.errorRate,
-                  render: (_: unknown, row: WrongBookEntry) => `${Math.round(row.errorRate * 100)}%`
+                  render: (_: unknown, row: WrongBookEntry) => row.gradedCount === 0 ? '—' : `${Math.round(row.errorRate * 100)}%`
                 },
                 {
                   title: '操作',

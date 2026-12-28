@@ -5,14 +5,18 @@ import { friendlyMessage } from '../../lib/errors';
 
 export type ImportFormat = 'markdown' | 'json' | 'pdf' | 'knowledge';
 export type ImportMode = 'rules' | 'auto' | 'ai';
+export type MissingAnswerPolicy = 'keep' | 'skip' | 'generate';
 export interface PreviewItem {
+  reviewRequired?: boolean;
+  missingAnswer?: boolean;
+  suggestedAnswer?: string;
   index: number;
   title: string;
   detail: string;
   duplicate: boolean;
   source: 'rules' | 'ai';
 }
-interface Preview {
+export interface Preview {
   status: 'running' | 'ready' | 'error';
   message: string;
   completed: number;
@@ -70,7 +74,7 @@ export function useImportPreview(bankId: number, onImported: () => void) {
       if (next.status === 'running') {
         job.timer = window.setTimeout(() => void poll(job), 900);
       } else if (next.status === 'ready') {
-        setSelected(new Set(next.items?.filter(item => !item.duplicate).map(item => item.index)));
+        setSelected(new Set(next.items?.filter(item => !item.duplicate && !item.reviewRequired).map(item => item.index)));
       } else {
         active.current = undefined;
       }
@@ -79,7 +83,7 @@ export function useImportPreview(bankId: number, onImported: () => void) {
     }
   }
 
-  async function start(format: ImportFormat, mode: ImportMode, content: string, allowAi: boolean) {
+  async function start(format: ImportFormat, mode: ImportMode, content: string, allowAi: boolean, policy: MissingAnswerPolicy) {
     if (active.current || (mode !== 'rules' && !allowAi)) return;
     const job: Job = {};
     active.current = job;
@@ -87,7 +91,7 @@ export function useImportPreview(bankId: number, onImported: () => void) {
     setPreview({ status: 'running', completed: 0, total: 0, message: '正在创建预览…' });
     const base = '/api/banks/' + bankId + '/import/preview';
     try {
-      const { jobId } = await post<{ jobId: string }>(base, { format, mode, content, allowAi: mode !== 'rules' && allowAi });
+      const { jobId } = await post<{ jobId: string }>(base, { format, mode, content, allowAi: mode !== 'rules' && allowAi, ...(policy === 'keep' ? {} : { missingAnswerPolicy: policy }) });
       job.url = base + '/' + encodeURIComponent(jobId);
       // A user can cancel before the server returns the handle needed to stop the job.
       if (active.current !== job) return void cancel(job.url);
@@ -100,7 +104,7 @@ export function useImportPreview(bankId: number, onImported: () => void) {
     }
   }
 
-  async function confirm() {
+  async function confirm(accepted: Set<number>) {
     const job = active.current;
     if (!job?.url || job.confirming || preview?.status !== 'ready' || !selected.size) return;
     const indices = (preview.items ?? []).filter(item => selected.has(item.index)).map(item => item.index);
@@ -108,7 +112,8 @@ export function useImportPreview(bankId: number, onImported: () => void) {
     setConfirming(true);
     setFailure('');
     try {
-      const response = await post<Result>(job.url + '/confirm', { indices });
+      const acceptedAnswers = indices.filter(index => accepted.has(index));
+      const response = await post<Result>(job.url + '/confirm', { indices, ...(acceptedAnswers.length ? { acceptedAnswers } : {}) });
       active.current = undefined;
       setResult(response);
       onImported();

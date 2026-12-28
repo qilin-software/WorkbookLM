@@ -142,3 +142,18 @@ it('模型不可用不影响仅规则，任务失败显示具体诊断且不能�
   expect(screen.queryByText(/确认导入/)).toBeNull();
   expect(post.mock.calls).toEqual([[base, { format: 'knowledge', mode: 'rules', content, allowAi: false }]]);
 });
+
+it('需核对的听力题默认不选，正常空答案题仍勾选，阅读材料可以展开', async () => {
+  poll.mockResolvedValue({ ...ready, items: [
+    { ...ready.items[0], title: '第 1 题', missingAnswer: true, reviewRequired: true },
+    { ...ready.items[1], title: 'Which one?\n\n【阅读材料】\nThe article.', missingAnswer: true }
+  ] });
+  await open();
+  rules();
+  expect(await screen.findByRole('checkbox', { name: '第 1 题' })).not.toBeChecked();
+  expect(screen.getByRole('checkbox', { name: 'Which one?' })).toBeChecked();
+  fireEvent.click(screen.getByText('查看阅读材料'));
+  expect(screen.getByText('The article.')).toBeVisible();
+  fireEvent.click(screen.getByText('确认导入（1）'));
+  await waitFor(() => expect(post).toHaveBeenLastCalledWith(job + '/confirm', { indices: [7] }));
+});
