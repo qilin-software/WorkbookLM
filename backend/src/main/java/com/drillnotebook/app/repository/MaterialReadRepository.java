@@ -25,11 +25,15 @@ public class MaterialReadRepository {
             case "bank" -> "SELECT id,name AS title,description FROM question_bank WHERE id=?";
             case "note" -> "SELECT p.id,p.notebook_id AS notebookId,p.parent_id AS parentId,p.title,p.content,p.updated_at AS updatedAt,n.title AS parentTitle FROM note_page p JOIN notebook n ON n.id=p.notebook_id WHERE p.id=?";
             case "knowledge" -> "SELECT p.id,p.bank_id AS bankId,p.title,p.content,p.category,p.tags,p.heading_path AS headingPath,p.updated_at AS updatedAt,b.name AS parentTitle,(SELECT json_group_array(question_id) FROM (SELECT question_id FROM knowledge_point_question WHERE knowledge_point_id=p.id ORDER BY question_id)) AS questionIds FROM knowledge_point p LEFT JOIN question_bank b ON b.id=p.bank_id WHERE p.id=?";
-            case "question" -> "SELECT q.id,q.bank_id AS bankId,q.type AS questionType,q.stem,q.options,q.answer,q.analysis,q.chapter,q.tags,q.difficulty,b.name AS parentTitle FROM question q JOIN question_bank b ON b.id=q.bank_id WHERE q.id=?";
+            case "question" -> "SELECT q.id,q.bank_id AS bankId,q.type AS questionType,q.title,q.stem,q.options,q.answer,q.analysis,q.chapter,q.tags,q.difficulty,b.name AS parentTitle FROM question q JOIN question_bank b ON b.id=q.bank_id WHERE q.id=?";
             default -> throw new IllegalArgumentException();
         };
         var rows = jdbc.queryForList(sql, id);
-        return rows.isEmpty() ? null : new LinkedHashMap<>(rows.get(0));
+        if (rows.isEmpty()) return null;
+        var row = new LinkedHashMap<>(rows.get(0));
+        // 没有独立标题的题沿用调用方的题干回退逻辑。
+        if ("question".equals(type)) row.remove("title", null);
+        return row;
     }
 
     public String knowledgeVersion(long id, String role) {
@@ -63,11 +67,11 @@ public class MaterialReadRepository {
                 }
                 case "knowledge" -> { select="SELECT 'knowledge' AS type,p.id,substr(p.title,1,200) AS title,p.bank_id AS parentId,substr(b.name,1,200) AS parentTitle,substr(p.content,1,240) AS snippet,0 AS attemptCount,0 AS wrongCount FROM knowledge_point p LEFT JOIN question_bank b ON b.id=p.bank_id WHERE 1=1"; filter="p.title || ' ' || p.content || ' ' || coalesce(p.category,'') || ' ' || coalesce(p.tags,'')"; }
                 case "question", "wrong" -> {
-                    select="SELECT '"+t+"' AS type,q.id,substr(q.stem,1,200) AS title,q.bank_id AS parentId,substr(b.name,1,200) AS parentTitle,substr(q.stem,1,240) AS snippet,"
+                    select="SELECT '"+t+"' AS type,q.id,substr(coalesce(q.title,q.stem),1,200) AS title,q.bank_id AS parentId,substr(b.name,1,200) AS parentTitle,substr(q.stem,1,240) AS snippet,"
                             + ("wrong".equals(t) ? "COALESCE(agg.attempt_count,0) AS attemptCount,COALESCE(agg.wrong_count,0) AS wrongCount" : "0 AS attemptCount,0 AS wrongCount")
                             + " FROM question q JOIN question_bank b ON b.id=q.bank_id "
                             + ("wrong".equals(t) ? QuestionRepository.WRONG_MEMBERSHIP_SQL : "WHERE 1=1");
-                    filter="q.stem || ' ' || coalesce(q.chapter,'') || ' ' || coalesce(q.tags,'')";
+                    filter="coalesce(q.title,'') || ' ' || q.stem || ' ' || coalesce(q.chapter,'') || ' ' || coalesce(q.tags,'')";
                 }
                 default -> throw new IllegalArgumentException();
             }

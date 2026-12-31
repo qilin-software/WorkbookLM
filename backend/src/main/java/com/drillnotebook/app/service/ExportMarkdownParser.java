@@ -18,7 +18,8 @@ import org.springframework.stereotype.Component;
  *   <li>文件开头可能有 {@code # 标题} 行（不产出题目）</li>
  *   <li>每题以 {@code ### 题干} 开头</li>
  *   <li>题干后跟一个 {@code > } 引用块作为元数据（题型/章节/标签/难度），分号分隔</li>
- *   <li>选项行 {@code A. text} 格式</li>
+ *   <li>题目可带独立的 {@code > 标题：...} 行</li>
+ *   <li>选项行 {@code A. text} 格式，支持数字及多字符编号，续行缩进四格</li>
  *   <li>答案标记 {@code **答案：** X}（选择/填空/判断）或 {@code **参考答案：** ...}（解答）</li>
  *   <li>解析标记 {@code **解析：**} 后续行直到块尾为解析</li>
  *   <li>题与题之间用 {@code ---} 分隔</li>
@@ -31,6 +32,7 @@ import org.springframework.stereotype.Component;
 public class ExportMarkdownParser {
 
     private static final Pattern OPTION = Pattern.compile("^\\s*([A-Za-z])(?:[.]|[)])\\s+(.+?)\\s*$");
+    private static final Pattern EXPORTED_OPTION = Pattern.compile("^\\s*([\\p{L}\\p{N}_-]+)[.)]\\s+(.+?)\\s*$");
     private static final Pattern SEPARATOR = Pattern.compile("(?m)^---\\s*$");
     private static final Pattern HEADING = Pattern.compile("^#{1,6}\\s+(.*)$");
     private static final Pattern ANSWER_MARKER = Pattern.compile("^\\*\\*(?:答案|参考答案)[：:]\\*\\*\\s*(.*)$");
@@ -82,8 +84,8 @@ public class ExportMarkdownParser {
         List<String> analysisLines = new ArrayList<>();
         List<String> answerLines = new ArrayList<>();
         List<Map<String, String>> options = new ArrayList<>();
-        String answer = null;
-        String typeLabel = null;
+        String type = null;
+        String title = null;
         String chapter = null;
         String tagsRaw = null;
         String difficultyRaw = null;
@@ -95,18 +97,24 @@ public class ExportMarkdownParser {
         boolean answerSeen = false;
 
         String[] lines = block.split("\n");
-        for (String line : lines) {
+        for (int i = 0; i < lines.length; i++) {
+            String line = lines[i];
             String clean = line.trim();
 
             if (clean.startsWith(">")) {
                 String metadata = clean.substring(1).trim();
+                // 标题单独成行，题名中的分号不分隔元数据。
+                if (type != null && !answerSeen && !inAnalysis && metadata.startsWith("标题：")) {
+                    title = metadata.substring("标题：".length()).trim();
+                    continue;
+                }
                 for (String pair : metadata.split("[；;]")) {
                     int colon = indexOfColon(pair);
                     if (colon <= 0) continue;
                     String key = pair.substring(0, colon).trim();
                     String value = pair.substring(colon + 1).trim();
                     switch (key) {
-                        case "题型" -> typeLabel = value;
+                        case "题型" -> type = mapTypeLabel(value);
                         case "章节" -> chapter = value;
                         case "标签" -> tagsRaw = value;
                         case "难度" -> difficultyRaw = value;
@@ -123,14 +131,14 @@ public class ExportMarkdownParser {
 
             if (clean.startsWith("###")) {
                 String heading = clean.substring(3).trim();
-                if (heading.contains("题干") || heading.equalsIgnoreCase("stem")) {
+                if (heading.equals("题干") || heading.equalsIgnoreCase("stem")) {
                     inStem = true;
                     inAnalysis = false;
                     inOptions = false;
                     stemLines.clear();
                     continue;
                 }
-                if (heading.contains("解析") || heading.equalsIgnoreCase("analysis")) {
+                if (heading.equals("解析") || heading.equalsIgnoreCase("analysis")) {
                     inStem = false;
                     inAnalysis = true;
                     inOptions = false;
@@ -148,13 +156,8 @@ public class ExportMarkdownParser {
             Matcher answerMatcher = ANSWER_MARKER.matcher(clean);
             if (answerMatcher.matches()) {
                 String inline = answerMatcher.group(1).trim();
-                if (!inline.isEmpty()) {
-                    answer = inline;
-                    inAnswer = false;
-                } else {
-                    // 多行参考答案：标记位打开，后续行收集到 answerLines
-                    inAnswer = true;
-                }
+                if (!inline.isEmpty()) answerLines.add(inline);
+                inAnswer = true;
                 inStem = false;
                 inAnalysis = false;
                 inOptions = false;
@@ -170,11 +173,19 @@ public class ExportMarkdownParser {
                 continue;
             }
 
-            Matcher optionMatcher = OPTION.matcher(line);
-            if (optionMatcher.matches()) {
+            // 仅在选择题元数据之后扩展编号格式，避免把题干和解析里的数字列表拆成选项。
+            boolean choice = QuestionTypeRules.isChoice(type);
+            Matcher optionMatcher = (choice ? EXPORTED_OPTION : OPTION).matcher(line);
+            if (!answerSeen && !inAnalysis && (type == null || choice) && optionMatcher.matches()) {
                 Map<String, String> item = new LinkedHashMap<>();
                 item.put("key", optionMatcher.group(1).toUpperCase(Locale.ROOT));
-                item.put("text", optionMatcher.group(2).trim());
+                StringBuilder text = new StringBuilder(optionMatcher.group(2).trim());
+                if (choice && !line.startsWith(" ")) {
+                    while (i + 1 < lines.length && lines[i + 1].startsWith("    ")) {
+                        text.append('\n').append(lines[++i].substring(4));
+                    }
+                }
+                item.put("text", text.toString());
                 options.add(item);
                 inStem = false;
                 inOptions = true;
@@ -194,14 +205,8 @@ public class ExportMarkdownParser {
         String stem = joinTrimmed(stemLines);
         if (stem.isBlank()) throw new IllegalArgumentException("题干不能为空");
 
-        String type = typeLabel != null ? mapTypeLabel(typeLabel) : inferType(options, answer);
-
-        // 多行参考答案回填
-        if (answer == null || answer.isEmpty()) {
-            answer = joinTrimmed(answerLines);
-        }
-
-        answer = answer == null ? "" : answer;
+        String answer = joinTrimmed(answerLines);
+        if (type == null) type = inferType(options, answer);
         if ("multiple".equals(type)) {
             answer = Arrays.stream(answer.split("[,，、\\s]+"))
                     .map(String::trim)
@@ -220,7 +225,7 @@ public class ExportMarkdownParser {
         List<String> tags = parseTags(tagsRaw);
 
         return new MarkdownQuestionParser.ParsedQuestion(
-                type, stem, options, answer, joinTrimmed(analysisLines),
+                type, title, stem, options, answer, joinTrimmed(analysisLines),
                 difficulty, tags, chapter, null, null);
     }
 

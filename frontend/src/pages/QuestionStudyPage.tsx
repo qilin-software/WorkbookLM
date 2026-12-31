@@ -194,7 +194,7 @@ export function QuestionStudyPage({ contextActive = true }: { contextActive?: bo
     const stubborn: StubbornCandidate[] = deriveStubbornIds(states).map((id) => ({
       resourceType: 'question',
       resourceId: id,
-      title: truncateTitle(byId.get(id)?.stem || `题目 #${id}`)
+      title: truncateTitle(byId.get(id)?.title || byId.get(id)?.stem || `题目 #${id}`)
     }));
     setRecommendPayload({ reviewAgainIds, stubborn });
     setRecommendVisible(true);
@@ -309,7 +309,7 @@ export function QuestionStudyPage({ contextActive = true }: { contextActive?: bo
   });
 
   const openPlanForQuestions = (items: Question[]): void => {
-    setPlanItems(items.map((item) => ({ resourceId: item.id, title: truncateTitle(item.stem || `题目 #${item.id}`) })));
+    setPlanItems(items.map((item) => ({ resourceId: item.id, title: truncateTitle(item.title || item.stem || `题目 #${item.id}`) })));
     setPlanVisible(true);
   };
 
@@ -344,9 +344,12 @@ export function QuestionStudyPage({ contextActive = true }: { contextActive?: bo
       {questionsQuery.data?.length ? <><AdvancedQuestionSelector filterScope="study" questions={questionsQuery.data} selectedIds={selectedIds} onChange={setSelectedIds} /><div className="setup-actions"><Space wrap><Button icon={<SlidersHorizontal size={16} />} onClick={() => setCurveSettingsVisible(true)}>记忆曲线 · {describeSessionCurveConfig(curveConfig)}</Button><Button type="primary" icon={<BookOpenCheck size={16} />} disabled={!selectedIds.length} onClick={() => startSession([...selectedIds])}>开始背题（{selectedIds.length}）</Button></Space></div></> : <Empty description="该题库暂无题目" />}
     </div></section> : questionsQuery.isLoading && !question ? <div style={{ textAlign: 'center', padding: 48 }}><Spin tip="正在恢复背题进度…" /></div> : question ? <><div className="study-session-layout">
       <aside className="panel question-palette"><div className="panel-header"><h2>题号跳转</h2></div><div className="panel-body">{renderPalette()}<Typography.Text type="secondary">绿色：已记住 · 橙色：需复习 · 橙色描边：重现题</Typography.Text></div></aside>
-      <div className="study-session-main"><section className="quiz-card memory-card"><div className="quiz-progress"><span>第 {index + 1} / {curveQueue.length} 题</span>{currentEntry && curveLoops > 1 ? <Tag color="blue">第 {currentEntry.round + 1} / {curveLoops} 轮</Tag> : null}{currentEntry && currentEntry.attempt > 0 ? <Tag color="orange">第 {currentEntry.attempt + 1} 遍</Tag> : null}<Tag color={questionTypeColor(question.type)}>{questionTypeLabel(question.type)}</Tag></div><div className="quiz-progress-track" aria-hidden="true"><div className="quiz-progress-fill" style={{ width: `${((index + 1) / Math.max(curveQueue.length, 1)) * 100}%` }} /></div><div className="quiz-stem"><MarkdownContent value={question.stem} /></div>{(question.type === 'single' || question.type === 'multiple') && <div className="quiz-options">{question.options.map((option) => {
+      <div className="study-session-main"><section className="quiz-card memory-card"><div className="quiz-progress"><span>第 {index + 1} / {curveQueue.length} 题</span>{currentEntry && curveLoops > 1 ? <Tag color="blue">第 {currentEntry.round + 1} / {curveLoops} 轮</Tag> : null}{currentEntry && currentEntry.attempt > 0 ? <Tag color="orange">第 {currentEntry.attempt + 1} 遍</Tag> : null}<Tag color={questionTypeColor(question.type)}>{questionTypeLabel(question.type)}</Tag></div><div className="quiz-progress-track" aria-hidden="true"><div className="quiz-progress-fill" style={{ width: `${((index + 1) / Math.max(curveQueue.length, 1)) * 100}%` }} /></div>
+        {question.title && <h2 className="question-title">{question.title}</h2>}
+        <div className="quiz-stem"><MarkdownContent value={question.stem} /></div>
+        {(question.type === 'single' || question.type === 'multiple') && <div className="quiz-options">{question.options.map((option) => {
         const isSelected = selectedOption === option.key;
-        const isCorrectAnswer = answer?.split(',').some((key) => key.trim() === option.key);
+        const isCorrectAnswer = answer?.split(',').some((key) => key.trim().toUpperCase() === option.key.trim().toUpperCase());
         let className = 'quiz-option';
         if (revealed && answer) {
           if (isCorrectAnswer) className += ' correct';

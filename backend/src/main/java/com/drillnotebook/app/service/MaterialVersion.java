@@ -13,7 +13,7 @@ final class MaterialVersion {
             case "bank" -> List.of("id", "title", "description");
             case "note" -> List.of("id", "notebookId", "parentId", "title", "content");
             case "knowledge" -> List.of("id", "bankId", "title", "content", "category", "tags", "headingPath", "questionIds");
-            case "question" -> List.of("id", "bankId", "questionType", "stem", "options", "answer", "analysis", "difficulty", "tags", "chapter");
+            case "question" -> List.of("id", "bankId", "questionType", "title", "stem", "options", "answer", "analysis", "difficulty", "tags", "chapter");
             default -> throw new IllegalArgumentException();
         };
         var values = new LinkedHashMap<String, Object>();

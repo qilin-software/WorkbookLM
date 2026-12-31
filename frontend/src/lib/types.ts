@@ -10,6 +10,7 @@ export interface Question {
   id: number;
   bankId: number;
   type: QuestionType;
+  title?: string | null;
   stem: string;
   options: QuestionOption[];
   answer?: string;

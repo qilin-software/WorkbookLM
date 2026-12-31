@@ -77,6 +77,7 @@ CREATE TABLE IF NOT EXISTS question (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     bank_id INTEGER NOT NULL REFERENCES question_bank(id) ON DELETE CASCADE,
     type TEXT NOT NULL,
+    title TEXT,
     stem TEXT NOT NULL,
     options TEXT,
     answer TEXT NOT NULL,

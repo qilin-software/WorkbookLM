@@ -12,6 +12,13 @@ describe('study planning', () => {
     expect(filterQuestions(questions, { search: '线程', types: ['multiple'], chapters: ['并发'], tags: ['安全'] }).map((item) => item.id)).toEqual([2]);
   });
 
+  it('finds a question by its own title as well as its stem', () => {
+    const titled = { ...questions[0], title: '常用容器' };
+    for (const search of ['常用容器', 'Java 集合']) {
+      expect(filterQuestions([titled], { search, types: [], chapters: [], tags: [] })).toEqual([titled]);
+    }
+  });
+
   it('moves selected items while preserving the rest', () => {
     expect(moveId([1, 2, 3], 2, -1)).toEqual([2, 1, 3]);
     expect(moveId([1, 2, 3], 1, -1)).toEqual([1, 2, 3]);

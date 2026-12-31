@@ -142,6 +142,8 @@ public class ImportPreviewService {
             String hash = QuestionImportService.hash(q);
             boolean duplicate = known.contains(QuestionImportService.legacyHash(q)) || !known.add(hash);
             StringJoiner detail = new StringJoiner("\n");
+            boolean hasTitle = q.title() != null && !q.title().isBlank();
+            if (hasTitle) detail.add(q.stem());
             for (var opt : q.options()) detail.add(opt.get("key") + ". " + opt.get("text"));
             if (!missing) detail.add("答案：" + q.answer());
             if (q.analysis() != null && !q.analysis().isBlank()) detail.add("解析：" + q.analysis());
@@ -164,7 +166,8 @@ public class ImportPreviewService {
                 }
                 done++;
             }
-            rows.add(new Row(rows.size(), q.stem(), detail.toString(), duplicate, item.source(), missing, suggestion, item.reviewRequired()));
+            rows.add(new Row(rows.size(), hasTitle ? q.title() : q.stem(), detail.toString(), duplicate,
+                    item.source(), missing, suggestion, item.reviewRequired()));
             parsed.add(q);
         }
         if (skipped > 0) warnings.add("已按设置跳过 " + skipped + " 道缺少答案的题目");
@@ -175,7 +178,7 @@ public class ImportPreviewService {
     }
 
     private static ParsedQuestion withAnswer(ParsedQuestion q, String answer) {
-        return new ParsedQuestion(q.type(), q.stem(), q.options(), answer, q.analysis(), q.difficulty(),
+        return new ParsedQuestion(q.type(), q.title(), q.stem(), q.options(), answer, q.analysis(), q.difficulty(),
                 q.tags(), q.chapter(), q.groupId(), q.orderInGroup());
     }
 

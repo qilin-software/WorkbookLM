@@ -400,7 +400,7 @@ export function KnowledgePointPage(): JSX.Element {
           >
             {questionsQuery.data?.map((question) => (
               <Select.Option key={question.id} value={question.id}>
-                {markdownToPlainText(question.stem)}
+                {question.title || markdownToPlainText(question.stem)}
               </Select.Option>
             ))}
           </Select>

@@ -259,9 +259,9 @@ public class TodayQueueService {
         if ("question".equals(schedule.itemType) && questionRepo != null) {
             try {
                 QuestionRecord q = questionRepo.findById(schedule.itemId);
-                if (q != null && q.stem != null && !q.stem.isBlank()) {
-                    String stem = q.stem.trim();
-                    return stem.length() > 40 ? stem.substring(0, 40) + "…" : stem;
+                if (q != null && q.displayTitle() != null && !q.displayTitle().isBlank()) {
+                    String title = q.displayTitle().trim();
+                    return title.length() > 40 ? title.substring(0, 40) + "…" : title;
                 }
             } catch (Exception ignored) {
                 // fall through

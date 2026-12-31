@@ -26,7 +26,7 @@ class ImportOrchestratorTest {
         List<MarkdownQuestionParser.ParsedQuestion> result = new java.util.ArrayList<>();
         for (int i = 0; i < n; i++) {
             result.add(new MarkdownQuestionParser.ParsedQuestion(
-                    "single", "stub stem " + i,
+                    "single", null, "stub stem " + i,
                     List.of(Map.of("key", "A", "text", "a"), Map.of("key", "B", "text", "b")),
                     "A", "", 3, List.of(), null, null, null));
         }

@@ -100,7 +100,8 @@ public class MarkdownQuestionParser {
         String chapter = stripValue(metadata.get("chapter"));
         String groupId = stripValue(metadata.get("group_id"));
         int difficulty = parseDifficulty(metadata.get("difficulty"));
-        return new ParsedQuestion(type, stem, options, answer, joinMeaningful(analysisLines), difficulty, parseTags(tags), chapter, groupId, parseInteger(metadata.get("order_in_group")));
+        return new ParsedQuestion(type, stripValue(metadata.get("title")), stem, options, answer,
+                joinMeaningful(analysisLines), difficulty, parseTags(tags), chapter, groupId, parseInteger(metadata.get("order_in_group")));
     }
 
     private static String joinMeaningful(List<String> lines) {
@@ -132,6 +133,6 @@ public class MarkdownQuestionParser {
         try { return value == null ? null : Integer.valueOf(value.trim()); } catch (NumberFormatException ignored) { return null; }
     }
 
-    public record ParsedQuestion(String type, String stem, List<Map<String, String>> options, String answer, String analysis,
+    public record ParsedQuestion(String type, String title, String stem, List<Map<String, String>> options, String answer, String analysis,
                                  int difficulty, List<String> tags, String chapter, String groupId, Integer orderInGroup) {}
 }

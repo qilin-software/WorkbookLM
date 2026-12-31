@@ -70,6 +70,53 @@ class ExportMarkdownParserTest {
     }
 
     @Test
+    void preservesEditedTitleAndMultilineChoicesWithoutParsingNumberedListsInTheStemOrAnalysis() {
+        var question = parser.parse("""
+                ### 根据题干选出合适的选项
+                1. 先读材料
+                2. 再选择答案
+
+                > 题型：单选
+                > 标题：数论；基础
+
+                1. 4
+                    2. 这一行属于选项 1
+                AA. 7
+
+                **答案：** AA
+
+                **解析：**
+
+                1. 核对定义
+                A. 第二步
+                """).get(0);
+        assertEquals("数论；基础", question.title());
+        assertEquals("根据题干选出合适的选项\n1. 先读材料\n2. 再选择答案", question.stem());
+        assertEquals(List.of(Map.of("key", "1", "text", "4\n2. 这一行属于选项 1"),
+                Map.of("key", "AA", "text", "7")), question.options());
+        assertEquals("AA", question.answer());
+        assertEquals("1. 核对定义\nA. 第二步", question.analysis());
+    }
+
+    @Test
+    void keepsMultilineReferenceAnswerStartingOnMarkerLine() {
+        var question = parser.parse("""
+                ### 解析这两步的目的
+
+                > 题型：解答
+
+                **参考答案：** 第一步
+                第二步
+
+                **解析：**
+                另一种解法
+                """).get(0);
+        assertEquals("解析这两步的目的", question.stem());
+        assertEquals("第一步\n第二步", question.answer());
+        assertEquals("另一种解法", question.analysis());
+    }
+
+    @Test
     void parsesFillTrueFalseEssayTypes() {
         String source = """
                 ### JVM 的英文全称是什么？

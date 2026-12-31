@@ -14,7 +14,7 @@ export function filterQuestions(questions: Question[], filters: QuestionFilters)
     if (filters.types.length && !filters.types.includes(question.type)) return false;
     if (filters.chapters.length && (!question.chapter || !filters.chapters.includes(question.chapter))) return false;
     if (filters.tags.length && !question.tags?.some((tag) => filters.tags.includes(tag))) return false;
-    if (search && !`${question.stem} ${question.chapter ?? ''} ${(question.tags ?? []).join(' ')}`.toLowerCase().includes(search)) return false;
+    if (search && !`${question.title ?? ''} ${question.stem} ${question.chapter ?? ''} ${(question.tags ?? []).join(' ')}`.toLowerCase().includes(search)) return false;
     return true;
   });
 }

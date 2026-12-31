@@ -163,7 +163,7 @@ public class MaterialCreateService {
 
     private long insertQuestion(MaterialCreateArguments.Input input) throws JsonProcessingException {
         banks.find(input.id("bankId"));
-        return questions.insert(input.id("bankId"), input.text("questionType"), input.text("stem"),
+        return questions.insert(input.id("bankId"), input.text("questionType"), null, input.text("stem"),
                 questions.optionsJson(input.list("options")), input.text("answer"), input.text("analysis"),
                 (int) input.values().get("difficulty"), questions.tagsJson(input.list("tags")), input.text("chapter"), null, null, null);
     }
@@ -186,7 +186,7 @@ public class MaterialCreateService {
             }
             default -> {
                 QuestionRecord question = questions.findById(id);
-                item.put("title", question.stem.substring(0, question.stem.offsetByCodePoints(0, Math.min(200, question.stem.codePointCount(0, question.stem.length())))));
+                item.put("title", MaterialReadService.clip(question.displayTitle(), 200));
                 item.put("bankId", question.bankId);
                 if ("wrong".equals(type)) {
                     if (!questions.inWrongBook(id)) throw new Failure("NOT_FOUND");

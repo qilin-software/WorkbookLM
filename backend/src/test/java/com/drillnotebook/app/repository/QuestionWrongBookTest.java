@@ -113,7 +113,7 @@ class QuestionWrongBookTest {
 
     @Test
     void ungradedAnswersSurviveKeyEditsWithoutChangingWrongBookOrStreak() throws Exception {
-        long id = questions.insert(bankId, "true_false", "判断", "[]", "", "解析", 3, "[]", null, null, null, null);
+        long id = questions.insert(bankId, "true_false", null, "判断", "[]", "", "解析", 3, "[]", null, null, null, null);
         QuizService quiz = new QuizService(questions, null);
         String session = (String) quiz.start(Map.of("questionIds", List.of(id))).get("sessionId");
         var answer = Map.<String, Object>of("questionId", id, "userAnswer", "false");

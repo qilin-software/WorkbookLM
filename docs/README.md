@@ -33,9 +33,10 @@ docs/
 | 文档 | 内容 |
 |---|---|
 | [state/architecture.md](state/architecture.md) | 项目架构、进程与模块边界、数据与便携约定 |
+| [state/v0.8.5-features.md](state/v0.8.5-features.md) | v0.8.5 开发中，首项为导入后编辑题目详情 |
 | [state/v0.8.3-features.md](state/v0.8.3-features.md) | v0.8.3 上下文管理与压缩（continuation-v3）、实时流式与过程折叠、缓存用量口径及 `test` 近期紧急修复（PR #82）已实现并通过工程验证 |
 | [state/v0.8.1-features.md](state/v0.8.1-features.md) | v0.8.1 功能与既有验证：失败重连、会话内对话跳转、助手模型选择持久化及页面适配 |
-| [state/data-model.md](state/data-model.md) | 当前数据库表与关键约束（schema 22）；完整 DDL 以 `backend/src/main/resources/schema.sql` 为准 |
+| [state/data-model.md](state/data-model.md) | 当前数据库表与关键约束（schema 23），完整 DDL 以 `backend/src/main/resources/schema.sql` 为准 |
 | [state/api-contracts.md](state/api-contracts.md) | 核心 REST / SSE 契约与错误格式 |
 
 版本启动前先收尾并归档上一版材料，再在 `docs/state/` 编写新版功能需求清单。开发期间原位维护范围与状态，不把规划提前写成全局已交付能力。切片验收完成后更新该版清单，同步已落地的数据结构、接口等状态文档；施工材料继续保留在 `docs/work/`，标明完成状态，不因单个功能完成立即归档。涉及全局设计规范或专题说明时原位维护。

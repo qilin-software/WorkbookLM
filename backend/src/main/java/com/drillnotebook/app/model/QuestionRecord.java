@@ -14,6 +14,7 @@ public class QuestionRecord {
     public long id;
     public long bankId;
     public String type;
+    public String title;
     public String stem;
     public List<Map<String, String>> options = new ArrayList<>();
     public String answer;
@@ -30,6 +31,7 @@ public class QuestionRecord {
         question.id = result.getLong("id");
         question.bankId = result.getLong("bank_id");
         question.type = result.getString("type");
+        question.title = result.getString("title");
         question.stem = result.getString("stem");
         question.answer = result.getString("answer");
         question.analysis = result.getString("analysis");
@@ -56,6 +58,7 @@ public class QuestionRecord {
         result.put("id", id);
         result.put("bankId", bankId);
         result.put("type", type);
+        result.put("title", title);
         result.put("stem", stem);
         result.put("options", options);
         if (includeAnswer) {
@@ -70,6 +73,8 @@ public class QuestionRecord {
         result.put("contentHash", contentHash);
         return result;
     }
+
+    public String displayTitle() { return title == null || title.isBlank() ? stem : title; }
 
     public Map<String, Object> snapshot() { return toMap(true); }
 

@@ -13,7 +13,7 @@
  * `'题库'` heading text consumed by the heading router).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import type { Bank, Question } from '../lib/types';
@@ -403,6 +403,58 @@ describe('BankPage behavior — baseline regression (Task 1)', () => {
       fireEvent.click(screen.getAllByLabelText('编辑题目')[0]);
       // QuestionEditorModal renders its title via arco Modal — find by title text.
       expect(await screen.findByText('编辑题目')).toBeInTheDocument();
+    });
+
+    it('导入题可从列表编辑，保存后保留勾选、数字选项和换行，再打开能读回改动', async () => {
+      const options = [{ key: '1', text: '4\n等于 2 × 2' }, { key: '2', text: '7' }];
+      let imported: Question = {
+        ...baseQuestions[1], type: 'single', title: '旧标题', stem: '选择质数', options,
+        answer: '', tags: ['基础,算术'], groupId: 'g1', orderInGroup: 2
+      };
+      apiGet.mockImplementation(async (path: string) => {
+        if (path === '/api/banks') return baseBanks;
+        if (path === '/api/banks/11/questions') return [baseQuestions[0], imported];
+        return [];
+      });
+      apiPut.mockImplementation(async (_path: string, patch: Partial<Question>) => {
+        imported = { ...imported, ...patch };
+        return imported;
+      });
+      renderBankPage();
+      const row = within((await screen.findByText('选择质数')).closest('.question-row') as HTMLElement);
+      const edit = row.getByRole('button', { name: '编辑题目' });
+      expect(edit).toHaveTextContent('编辑');
+      expect(row.getByText('待补答案')).toBeVisible();
+      fireEvent.click(row.getByRole('checkbox'));
+      fireEvent.click(edit);
+      const dialog = within(await screen.findByRole('dialog'));
+      expect(dialog.getByLabelText('标题')).toHaveValue('旧标题');
+      fireEvent.change(dialog.getByLabelText('标题'), { target: { value: '质数练习' } });
+      fireEvent.change(dialog.getByLabelText('题干'), { target: { value: '哪个是质数？' } });
+      fireEvent.change(dialog.getByLabelText('标准答案'), { target: { value: '2' } });
+      fireEvent.change(dialog.getByLabelText('解析'), { target: { value: '7 是质数。' } });
+      fireEvent.click(dialog.getByRole('button', { name: '保存' }));
+      await waitFor(() => expect(apiPut).toHaveBeenCalledWith('/api/questions/105', expect.objectContaining({
+        title: '质数练习', stem: '哪个是质数？', answer: '2', analysis: '7 是质数。'
+      })));
+      expect(apiPost).not.toHaveBeenCalled();
+      expect(imported).toMatchObject({ options, tags: ['基础,算术'], groupId: 'g1', orderInGroup: 2 });
+      expect(await row.findByText('质数练习')).toBeVisible();
+      expect(row.getByText('哪个是质数？')).toBeVisible();
+      expect(row.queryByText('待补答案')).toBeNull();
+      expect(row.getByRole('checkbox')).toBeChecked();
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      fireEvent.click(edit);
+      const reopened = within(await screen.findByRole('dialog'));
+      expect(reopened.getByLabelText('标题')).toHaveValue('质数练习');
+      expect(reopened.getByLabelText('标准答案')).toHaveValue('2');
+      expect(reopened.getByLabelText('解析')).toHaveValue('7 是质数。');
+      expect(reopened.getByLabelText('选项 1 内容')).toHaveValue(options[0].text);
+      fireEvent.change(reopened.getByLabelText('标题'), { target: { value: '放弃修改' } });
+      fireEvent.click(reopened.getByRole('button', { name: '取消' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(apiPut).toHaveBeenCalledTimes(1);
+      expect(row.getByText('质数练习')).toBeVisible();
     });
 
     it('BNK-20 Popconfirm → DEL /api/questions/{id}', async () => {

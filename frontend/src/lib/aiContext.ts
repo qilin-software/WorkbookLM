@@ -38,7 +38,7 @@ function tableMarkdown(table: Record<string, unknown>): string {
 
 function questionMarkdown(question: Question): string {
   const options = (Array.isArray(question.options) ? question.options : [])
-    .map((option) => `${option?.key ?? ''}. ${option?.text ?? ''}`)
+    .map((option) => `${option?.key ?? ''}. ${(option?.text ?? '').replace(/\r\n?|\n/g, '\n    ')}`)
     .join('\n');
   const stem = question.stem ?? '';
   const answer = question.answer ? `\n\n**${question.type === 'essay' ? '参考答案' : '答案'}：** ${question.answer}` : '';
@@ -47,9 +47,10 @@ function questionMarkdown(question: Question): string {
     `题型：${questionTypeLabel(question.type)}`,
     question.chapter ? `章节：${question.chapter}` : '',
     question.tags?.length ? `标签：${question.tags.join('、')}` : '',
-    question.difficulty !== undefined ? `难度：${question.difficulty}` : ''
+    question.difficulty != null ? `难度：${question.difficulty}` : ''
   ].filter(Boolean).join('；');
-  return `### ${stem}${metadata ? `\n\n> ${metadata}` : ''}${options ? `\n\n${options}` : ''}${answer}${analysis}`;
+  const title = question.title ? `\n> 标题：${question.title}` : '';
+  return `### ${stem}\n\n> ${metadata}${title}${options ? `\n\n${options}` : ''}${answer}${analysis}`;
 }
 
 export function questionsToMarkdown(questions: Question[] | null | undefined): string {

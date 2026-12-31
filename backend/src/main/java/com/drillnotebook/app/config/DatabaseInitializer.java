@@ -24,7 +24,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class DatabaseInitializer {
     private static final Logger log = LoggerFactory.getLogger(DatabaseInitializer.class);
-    private static final int SCHEMA_VERSION = 22;
+    private static final int SCHEMA_VERSION = 23;
 
     /** 当前应用支持的数据库结构版本，供备份恢复在启动换库前拒绝未来版本。 */
     public static int currentSchemaVersion() {
@@ -109,6 +109,8 @@ public class DatabaseInitializer {
             ensureColumn(connection, "question", "wrong_excluded", "INTEGER NOT NULL DEFAULT 0");
             // 人工加入错题的真实作答基线；NULL 保持升级前的成员规则。
             ensureColumn(connection, "question", "wrong_manual_after", "INTEGER");
+            // v23：旧题无独立标题，原题干（包括 Markdown 标题）保持原样。
+            ensureColumn(connection, "question", "title", "TEXT");
             // v9 轮次映射：legacy 消息保持 turn_id IS NULL，不自动补造轮次
             ensureColumn(connection, "ai_chat_message", "turn_id", "INTEGER REFERENCES ai_chat_turn(id) ON DELETE SET NULL");
             ensureColumn(connection, "ai_chat_message", "turn_role", "TEXT");
