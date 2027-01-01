@@ -304,9 +304,23 @@ describe('BankPage behavior — baseline regression (Task 1)', () => {
       fireEvent.click(await screen.findByRole('button', { name: '导出' }));
       await waitFor(() => expect(exportFileSave).toHaveBeenCalledTimes(1));
       const arg = exportFileSave.mock.calls[0][0];
-      expect(arg.format).toMatch(/md|html|pdf/);
+      expect(arg.format).toBe('md');
       expect(arg.suggestedName).toMatch(/题库-11/);
       expect(arg.content || arg.html).toBeTruthy();
+    });
+
+    it('选中题目后可以选择 JSON 导出，保存内容能直接交给题库导入器', async () => {
+      renderBankPage();
+      fireEvent.click(await screen.findByText('全选当前题库'));
+      fireEvent.click(document.querySelector('.export-actions .arco-select')!);
+      fireEvent.click(await screen.findByText('JSON', { selector: '.arco-select-option' }));
+      fireEvent.click(screen.getByRole('button', { name: '导出' }));
+      await waitFor(() => expect(exportFileSave).toHaveBeenCalledOnce());
+      const request = exportFileSave.mock.calls[0][0];
+      expect(request).toMatchObject({ format: 'json', suggestedName: '题库-11 · 题库.json', html: '' });
+      expect(JSON.parse(request.content)).toEqual({
+        questions: baseQuestions.map(({ type, stem, options, chapter }) => ({ type, stem, options, chapter }))
+      });
     });
 
     it('BNK-16 开始练习 without selection navigates to /quiz?bankId=11', async () => {

@@ -378,11 +378,9 @@ ipcMain.handle('export:save', async (event, request: unknown) => {
   if (!request || typeof request !== 'object') throw new Error('Invalid export request.');
   const value = request as Record<string, unknown>;
   const format = value.format;
-  if (format !== 'md' && format !== 'html' && format !== 'pdf') throw new Error('Unsupported export format.');
+  if (format !== 'md' && format !== 'html' && format !== 'pdf' && format !== 'json') throw new Error('Unsupported export format.');
   if (typeof value.suggestedName !== 'string' || typeof value.content !== 'string' || typeof value.html !== 'string') throw new Error('Invalid export content.');
-  const filters = format === 'md'
-    ? [{ name: 'Markdown', extensions: ['md'] }]
-    : format === 'html' ? [{ name: 'HTML', extensions: ['html'] }] : [{ name: 'PDF', extensions: ['pdf'] }];
+  const filters = [{ name: format === 'md' ? 'Markdown' : format.toUpperCase(), extensions: [format] }];
   const options = { defaultPath: value.suggestedName, filters };
   const result = mainWindow ? await dialog.showSaveDialog(mainWindow, options) : await dialog.showSaveDialog(options);
   if (result.canceled || !result.filePath) return { canceled: true };

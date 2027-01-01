@@ -4,11 +4,12 @@ import DOMPurify from 'dompurify';
 import mermaid from 'mermaid';
 import { renderMarkdownHtml } from '../components/markdown/MarkdownRenderer';
 
-export type ExportFormat = 'md' | 'html' | 'pdf';
+export type ExportFormat = 'md' | 'html' | 'pdf' | 'json';
 
 export interface ExportDocument {
   title: string;
-  markdown: string;
+  readonly markdown: string;
+  readonly json: { questions: Omit<Question, 'id' | 'bankId'>[] } | { title: string; pages: NotePage[] };
 }
 
 function escapeHtml(value: string): string {
@@ -47,7 +48,7 @@ export async function markdownToHtml(markdown: string): Promise<string> {
   return DOMPurify.sanitize(root.innerHTML, { USE_PROFILES: { html: true, svg: true, svgFilters: true, mathMl: true } });
 }
 
-export async function buildStandaloneHtml(document: ExportDocument): Promise<string> {
+export async function buildStandaloneHtml(document: Pick<ExportDocument, 'title' | 'markdown'>): Promise<string> {
   const title = escapeHtml(document.title);
   const renderedContent = await markdownToHtml(document.markdown);
   return `<!doctype html>
@@ -64,12 +65,26 @@ pre{overflow:auto;padding:16px;border-radius:6px;background:#f2f3f5}code{font-fa
 }
 
 export function questionExportDocument(title: string, questions: Question[]): ExportDocument {
-  return { title, markdown: questionsToMarkdown(questions) };
+  return {
+    title,
+    get markdown() { return questionsToMarkdown(questions); },
+    get json() {
+      // 与 JsonQuestionParser 使用同一组字段。错题本的作答统计和本地数据库 ID 不随题目迁移。
+      return { questions: questions.map(({
+        type, title, stem, options, answer, analysis, difficulty, tags, chapter, groupId, orderInGroup
+      }) => ({ type, title, stem, options, answer, analysis, difficulty, tags, chapter, groupId, orderInGroup })) };
+    }
+  };
 }
 
 export function noteExportDocument(title: string, pages: NotePage[]): ExportDocument {
-  const markdown = pages.map((page) => `## ${page.title}\n\n${notePageToMarkdown(page)}`).join('\n\n---\n\n');
-  return { title, markdown };
+  return {
+    title,
+    get markdown() {
+      return pages.map((page) => `## ${page.title}\n\n${notePageToMarkdown(page)}`).join('\n\n---\n\n');
+    },
+    json: { title, pages }
+  };
 }
 
 export function safeFileName(value: string): string {

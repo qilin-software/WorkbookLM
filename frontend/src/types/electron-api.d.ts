@@ -16,7 +16,7 @@ interface ElectronApi {
     pickDirectory: () => Promise<string | null>;
   };
   exportFile: {
-    save: (request: { format: 'md' | 'html' | 'pdf'; suggestedName: string; content: string; html: string }) => Promise<{ canceled: boolean; path?: string }>;
+    save: (request: { format: import('../lib/export').ExportFormat; suggestedName: string; content: string; html: string }) => Promise<{ canceled: boolean; path?: string }>;
   };
   file: {
     pickFiles: (filters: { name: string; extensions: string[] }[]) => Promise<Array<{ path: string; name: string; size: number }> | null>;

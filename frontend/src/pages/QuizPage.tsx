@@ -286,6 +286,8 @@ function QuizWorkspace({ contextActive }: { contextActive: boolean }): JSX.Eleme
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
       if (!contextActive || submitting || jumpDialogVisible || leaveVisible || event.isComposing || !session) return;
+      // 填空框失焦后，长按回车的后续事件会落到页面上，必须等用户重新按键。
+      if (question?.type === 'fill' && event.key === 'Enter' && event.repeat) return;
       const target = event.target;
       if (target instanceof HTMLElement) {
         if (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable) return;
@@ -703,7 +705,17 @@ function QuizWorkspace({ contextActive }: { contextActive: boolean }): JSX.Eleme
             </button>;
           })}
         </div>}
-        {question.type === 'fill' && <Input value={textAnswer} onChange={setTextAnswer} disabled={submitting || Boolean(result)} status={result?.isCorrect === false ? 'error' : undefined} size="large" placeholder="填写答案" allowClear />}
+        {question.type === 'fill' && <div className="quiz-fill-answer">
+          <Input value={textAnswer} onChange={setTextAnswer} disabled={submitting || Boolean(result)}
+            status={result?.isCorrect === false ? 'error' : undefined} size="large" placeholder="填写答案" allowClear
+            onKeyDown={event => {
+              if (event.key !== 'Enter' || event.repeat || event.nativeEvent.isComposing || event.keyCode === 229
+                || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+              event.preventDefault();
+              event.stopPropagation();
+              event.currentTarget.blur();
+            }} />
+        </div>}
         {question.type === 'essay' && <><Input.TextArea value={textAnswer} onChange={setTextAnswer} disabled={submitting || Boolean(result)} placeholder="写下你的解答；提交后将尝试使用已配置的 AI 模型结合参考答案给出辅助建议" autoSize={{ minRows: 7, maxRows: 16 }} />{!result && <Space direction="vertical" size={4} style={{ width: '100%', marginTop: 12 }}><Input.Password disabled={submitting} value={masterPassword} onChange={setMasterPassword} placeholder="可选：AI 配置使用主密码时在此输入" /><Text type="secondary">主密码仅保留在当前练习页面，不会写入答案记录。</Text></Space>}</>}
         {result && question.type !== 'essay' && <div className={`feedback ${result.isCorrect === true ? 'feedback-correct' : result.isCorrect === false ? 'feedback-wrong' : ''}`}><strong>{result.isCorrect == null ? (result.grading?.message || '作答已保存，本题暂无标准答案，不计对错。') : result.isCorrect ? '回答正确' : `回答错误，正确答案：${displayAnswer(question.type, result.correctAnswer)}`}</strong><MarkdownContent value={result.analysis || '这道题暂无解析。'} /></div>}
         {result && question.type === 'essay' && <div className={`feedback essay-feedback ${result.gradingStatus === 'ai_suggested' ? 'ai-suggested' : 'ungraded'}`}>
@@ -722,7 +734,8 @@ function QuizWorkspace({ contextActive }: { contextActive: boolean }): JSX.Eleme
       <div className="quiz-nav-bar">
         <Button type="text" className="quiz-nav-btn" icon={<ChevronLeft size={16} />} disabled={submitting || index === 0} onClick={previous}>上一题</Button>
         {!jumpDialogVisible && <div className="quiz-nav-hint" title={[...optionHints, shortcutHint].filter(Boolean).join('，')}>
-          {primaryKey && <span><kbd>{describeAccelerator(primaryKey)}</kbd> {result ? index === curveQueue.length - 1 ? '完成' : '下一题' : '提交'}</span>}
+          {question.type === 'fill' && !result && <span className="quiz-fill-hint"><kbd>Enter</kbd> 结束输入</span>}
+          {primaryKey && <span className="quiz-primary-hint"><kbd>{describeAccelerator(primaryKey)}</kbd> {result ? index === curveQueue.length - 1 ? '完成' : '下一题' : '提交'}</span>}
           {!!shortcutConfig.quizJump.length && <span><kbd>{describeAccelerators(shortcutConfig.quizJump, '/')}</kbd> 按题号跳转</span>}
         </div>}
 
