@@ -1,5 +1,6 @@
 package com.drillnotebook.app.service;
 
+import com.drillnotebook.app.controller.BusinessException;
 import com.drillnotebook.app.model.QuestionRecord;
 import com.drillnotebook.app.repository.QuestionRepository;
 import java.util.ArrayList;
@@ -7,9 +8,11 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
+import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -65,12 +68,44 @@ public class QuizService {
         return blocks.stream().flatMap(List::stream).collect(Collectors.toCollection(ArrayList::new));
     }
 
+    /** 重启后仅补回原练习的题目清单。历史作答仍按原编号读取，不重新判分或写入。 */
+    private SessionState resume(String sessionId, long questionId, Object resumeQuestionIds) {
+        if (resumeQuestionIds == null) {
+            // 只在判分和写库前返回此错误码，允许页面补带清单提交一次。
+            throw new BusinessException("quiz_session_missing", "未找到当前练习，请重新打开练习页");
+        }
+        List<Long> ids;
+        UUID id;
+        try {
+            id = UUID.fromString(sessionId);
+            ids = toIds(resumeQuestionIds);
+        } catch (IllegalArgumentException error) {
+            throw new IllegalArgumentException("练习进度无效，请重新选择题目");
+        }
+        Set<Long> members = Set.copyOf(ids);
+        if (!id.toString().equals(sessionId) || members.size() != ids.size() || !members.contains(questionId)) {
+            throw new IllegalArgumentException("练习进度无效，请重新选择题目");
+        }
+        if (!questions.hasAllQuestions(ids)) {
+            throw new IllegalArgumentException("本轮练习中的题目已被删除，请重新选择题目");
+        }
+        if (!members.containsAll(questions.answeredQuestionIds(sessionId))) {
+            throw new IllegalArgumentException("练习进度与已有作答记录不一致，请重新选择题目");
+        }
+        return sessions.computeIfAbsent(sessionId, ignored -> new SessionState(ids));
+    }
+
     public Map<String, Object> submit(String sessionId, Map<String, Object> body) {
-        SessionState session = sessions.get(sessionId);
-        if (session == null) throw new IllegalArgumentException("练习 session 不存在或已过期");
         long questionId = Long.parseLong(String.valueOf(body.get("questionId")));
+        SessionState session = sessions.get(sessionId);
+        if (session == null) session = resume(sessionId, questionId, body.get("resumeQuestionIds"));
         if (!session.questionIds().contains(questionId)) throw new IllegalArgumentException("题目不属于当前练习");
-        QuestionRecord question = questions.findById(questionId);
+        QuestionRecord question;
+        try {
+            question = questions.findById(questionId);
+        } catch (EmptyResultDataAccessException missing) {
+            throw new IllegalArgumentException("这道题已被删除，请重新选择题目");
+        }
         String userAnswer = answerText(body.get("userAnswer"));
         if (userAnswer.isBlank()) throw new IllegalArgumentException("答案不能为空");
         Boolean correct = null;
@@ -108,7 +143,7 @@ public class QuizService {
 
     public Map<String, Object> summary(String sessionId) {
         SessionState session = sessions.get(sessionId);
-        if (session == null) throw new IllegalArgumentException("练习 session 不存在或已过期");
+        if (session == null) throw new IllegalArgumentException("找不到这轮练习，请先从练习页继续作答");
         List<Map<String, Object>> answers = questions.sessionAnswers(sessionId);
         long correct = answers.stream().filter((answer) -> Boolean.TRUE.equals(answer.get("isCorrect"))).count();
         long wrong = answers.stream().filter((answer) -> Boolean.FALSE.equals(answer.get("isCorrect"))).count();

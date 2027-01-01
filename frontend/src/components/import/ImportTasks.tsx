@@ -1,6 +1,8 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '@arco-design/web-react';
 import { ListChecks, Loader2, X } from 'lucide-react';
+import { useSessionStore } from '../../stores/sessionStore';
+import { PausedQuizzes } from '../PausedQuizzes';
 import { ImportPreviewModal, type ImportPreviewProps } from './ImportPreviewModal';
 import { confirmCancel, ImportProgress, type TaskSnapshot } from './ImportProgress';
 
@@ -40,6 +42,7 @@ export function ImportTasks({ children }: { children: ReactNode }) {
 
 export function ImportTaskEntry() {
   const context = useContext(Background);
+  const quizzes = useSessionStore(state => state.paused);
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -64,20 +67,22 @@ export function ImportTaskEntry() {
   if (!context) return null;
   const { tasks, restore, close } = context;
   const running = tasks.some(task => task.snapshot?.state === 'running');
-  const tone = tasks.some(task => task.snapshot?.state === 'error') ? 'error' : running ? 'running' : 'ready';
-  const label = tasks.length ? `后台任务，${tasks.length} 项，${tone === 'error' ? '需要处理' : running ? '解析中' : '待确认'}` : '后台任务';
+  const tone = tasks.some(task => task.snapshot?.state === 'error') ? 'error' : running ? 'running' : tasks.length ? 'ready' : 'paused';
+  const count = tasks.length + quizzes.length;
+  const status = tasks.length ? `，${tone === 'error' ? '需要处理' : running ? '解析中' : '待确认'}` : '';
+  const label = count ? `后台任务，${count} 项${status}${quizzes.length ? `，${quizzes.length} 轮练习可继续` : ''}` : '后台任务';
   return <div className="import-center" ref={root}>
     <button type="button" ref={trigger} className="import-trigger" aria-label={label} title={label}
       aria-expanded={open} onClick={() => setOpen(!open)}>
       {running ? <Loader2 size={16} className="import-spinner" /> : <ListChecks size={16} />}
       <span className="import-trigger-label">后台任务</span>
-      {!!tasks.length && <span className="import-count" data-state={tone}>{tasks.length}</span>}
+      {!!count && <span className="import-count" data-state={tone}>{count}</span>}
     </button>
     {open && <section className="import-panel" aria-label="后台任务">
       <div className="import-panel-head"><strong>后台任务</strong>
         <Button size="mini" type="text" aria-label="收起后台任务" icon={<X size={15} />} onClick={() => setOpen(false)} />
       </div>
-      {!tasks.length && <div className="import-empty">暂无后台任务</div>}
+      {!count && <div className="import-empty">暂无后台任务</div>}
       {tasks.map(({ id, file, bank, format, snapshot }) => {
         if (!snapshot) return null;
         const { state, preview, failure } = snapshot;
@@ -101,6 +106,7 @@ export function ImportTaskEntry() {
           </div>
         </article>;
       })}
+      {!!quizzes.length && <PausedQuizzes entries={quizzes} onClose={() => setOpen(false)} />}
     </section>}
   </div>;
 }

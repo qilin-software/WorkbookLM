@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Empty, Input, Message, Modal, Select, Space, Spin, Tag, Typography } from '@arco-design/web-react';
-import { CalendarPlus, Check, CheckCircle2, ChevronLeft, ChevronRight, FilePlus2, Play, RotateCcw, Sparkles, X } from 'lucide-react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { get, post, put } from '../lib/api';
+import { ArrowLeft, CalendarPlus, Check, CheckCircle2, ChevronLeft, ChevronRight, FilePlus2, Play, RotateCcw, Sparkles, X } from 'lucide-react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { ApiError, get, post, put } from '../lib/api';
 import { friendlyMessage } from '../lib/errors';
 import type { Bank, NotePage, Notebook, Question, QuizSession, SubmitResult } from '../lib/types';
 import { useSessionStore } from '../stores/sessionStore';
@@ -27,7 +27,10 @@ import { usePersistSlice } from '../hooks/useViewState';
 import { captureIdSet, putScoped, readIdSet, readPageSlice } from '../lib/viewState';
 import { describeAccelerator, describeAccelerators, resolveShortcutAction } from '../lib/shortcuts';
 import { gridDirection, gridHints, gridNeighborIndex, optionActions } from '../lib/questionNavigation';
-import { clearQuizProgress, loadQuizProgress, saveQuizProgress, type AnsweredQuestionState } from '../lib/practiceProgress';
+import {
+  clearQuizProgress, loadQuizDrafts, loadQuizProgress, saveQuizDrafts, saveQuizProgress,
+  type AnswerDraft, type AnsweredQuestionState
+} from '../lib/practiceProgress';
 
 const { Text } = Typography;
 
@@ -69,10 +72,17 @@ function AddToNoteModal({ question, visible, onClose }: { question?: Question; v
 }
 
 export function QuizPage({ contextActive = true }: { contextActive?: boolean } = {}): JSX.Element {
+  // 从后台任务切换练习时可能仍在 /quiz。按导航重新挂载，避免下一轮继承旧题号、选项或主密码。
+  const location = useLocation();
+  return <QuizWorkspace key={location.key} contextActive={contextActive} />;
+}
+
+function QuizWorkspace({ contextActive }: { contextActive: boolean }): JSX.Element {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [searchParams] = useSearchParams();
-  const { setSessionId } = useSessionStore();
+  const setSessionId = useSessionStore(state => state.setSessionId);
+  const setSubmitting = useSessionStore(state => state.setSubmitting);
   const setAiOpen = useUiStore((state) => state.setAiOpen);
   // 底部快捷键提示跟随「设置 → 常规 → 快捷键」里的当前绑定
   const shortcutConfig = useUiStore((state) => state.shortcutConfig);
@@ -104,25 +114,37 @@ export function QuizPage({ contextActive = true }: { contextActive?: boolean } =
   const scheduleIdFromQuery = Number(searchParams.get('scheduleId')) || undefined;
   /** Single-resource deep link → CompletePlanButton can target that resource. */
   const planResourceId = questionIds?.length === 1 ? questionIds[0] : undefined;
-  const allowProgressPersistence = !autoStart && !fromQueue && !fromPlanDeepLink && !questionIds?.length;
-  const [initialProgress] = useState(() => (allowProgressPersistence ? loadQuizProgress() : null));
-  const initialEntryAnswer = initialProgress
-    ? initialProgress.answerStates[initialProgress.curveQueue[initialProgress.index]?.entryId]
-    : undefined;
+  // 从题库手动选题也能独立续答。错题、日历和今日队列仍按各自的任务清单进入。
+  const allowProgressPersistence = !autoStart && !fromQueue && !fromPlanDeepLink
+    && (!questionIds?.length || (fromBank && initialBank !== undefined));
+  const [initialProgress] = useState(() => allowProgressPersistence
+    ? loadQuizProgress({ bankId: initialBank, questionIds }) : null);
+  const pendingResume = useRef(initialProgress?.session);
+  const replacedSessionId = useRef<string>();
+  const saveWarningShown = useRef(false);
   const cachedPractice = readPageSlice('practice');
+  const [session, setSession] = useState<QuizSession | undefined>(initialProgress?.session);
+  const [leaveVisible, setLeaveVisible] = useState(false);
+
   const [bankId, setBankId] = useState<number | undefined>(initialBank ?? initialProgress?.bankId ?? cachedPractice.quizBankId);
-  const questionsQuery = useQuery({ queryKey: ['quiz-questions', bankId], queryFn: () => get<Question[]>(`/api/banks/${bankId}/questions`), enabled: bankId !== undefined && (!questionIds?.length || fromBank) });
+  const questionsQuery = useQuery({
+    queryKey: ['quiz-questions', bankId],
+    queryFn: () => get<Question[]>(`/api/banks/${bankId}/questions`),
+    enabled: !session && bankId !== undefined && (!questionIds?.length || fromBank)
+  });
   const [selectedQuestionIds, setSelectedQuestionIds] = useState<number[]>(
     questionIds ?? (initialProgress?.selectedQuestionIds.length ? initialProgress.selectedQuestionIds : [])
   );
   /** 已套用记忆勾选的题库；未套用前不写记忆，避免旧选择覆盖。必须是 state，否则套用同值时不会重渲染。 */
-  const [selectionHydratedBank, setSelectionHydratedBank] = useState<number | undefined>(initialProgress?.bankId);
-  const [session, setSession] = useState<QuizSession | undefined>(initialProgress?.session);
+  const [selectionHydratedBank, setSelectionHydratedBank] = useState<number>();
   const [index, setIndex] = useState(initialProgress?.index ?? 0);
-  const [selected, setSelected] = useState<string[]>(initialEntryAnswer?.selected ?? []);
-  const [textAnswer, setTextAnswer] = useState(initialEntryAnswer?.textAnswer ?? '');
-  const [result, setResult] = useState<SubmitResult | undefined>(initialEntryAnswer?.result);
-  const [submitting, setSubmitting] = useState(false);
+  const [drafts, setDrafts] = useState<Record<string, AnswerDraft>>(() =>
+    initialProgress ? loadQuizDrafts(initialProgress.session.sessionId) : {});
+  const [starting, setStarting] = useState(false);
+  const grading = useSessionStore(state => !!session && state.submitting.has(session.sessionId));
+  const submitting = grading || starting;
+  const waitingOnOpen = useRef(grading);
+  const mounted = useRef(false);
   const [masterPassword, setMasterPassword] = useState('');
   const [noteQuestion, setNoteQuestion] = useState<Question>();
   const [noteVisible, setNoteVisible] = useState(false);
@@ -143,32 +165,70 @@ export function QuizPage({ contextActive = true }: { contextActive?: boolean } =
   const curveConfigRef = useRef(initialProgress?.curveConfig ?? readSessionCurveConfig());
 
   useEffect(() => {
-    if (initialProgress?.session.sessionId) setSessionId(initialProgress.session.sessionId);
-  }, [initialProgress, setSessionId]);
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   useEffect(() => {
+    if (!session || !contextActive) return;
+    setSessionId(session.sessionId);
+    return () => setSessionId(undefined);
+  }, [contextActive, session, setSessionId]);
+
+
+  // 等待判分时离开又回到同一轮，接收原请求写回的结果，不能让用户再提交一次。
+  useEffect(() => {
+    if (!waitingOnOpen.current || submitting || !session) return;
+    waitingOnOpen.current = false;
+    const graded = loadQuizProgress({ sessionId: session.sessionId });
+    if (!graded) return;
+    setAnswerStates(graded.answerStates);
+    setCurveQueue(graded.curveQueue);
+    setCurveStates(graded.curveStates);
+    setDrafts(loadQuizDrafts(session.sessionId));
+  }, [session, submitting]);
+
+  const reportSave = (saved: boolean): void => {
+    if (!saved && !saveWarningShown.current) {
+      Message.warning('本轮进度保存失败，请检查可用空间。已提交的作答记录仍会保留。');
+    }
+    saveWarningShown.current = !saved;
+  };
+
+  const progress = useMemo(() => {
     if (!allowProgressPersistence || !session || !curveQueue.length) return;
-    saveQuizProgress({
-      bankId,
-      selectedQuestionIds,
-      session,
-      curveQueue,
-      curveStates,
-      curveConfig: curveConfigRef.current,
-      index,
-      answerStates
-    });
-  }, [allowProgressPersistence, answerStates, bankId, curveQueue, curveStates, index, selectedQuestionIds, session]);
+    return {
+      bankId: session.questions[0].bankId,
+      selectedQuestionIds: session.questions.map(item => item.id),
+      session, curveQueue, curveStates, curveConfig: curveConfigRef.current, index, answerStates
+    };
+  }, [allowProgressPersistence, answerStates, curveQueue, curveStates, index, session]);
 
   useEffect(() => {
-    if (!bankId && banksQuery.data?.length) setBankId(banksQuery.data[0].id);
-  }, [bankId, banksQuery.data]);
+    if (!progress) return;
+    const saved = saveQuizProgress(progress);
+    reportSave(saved);
+    // 重新开始时，新进度保存成功后才移除原轮。
+    if (saved && replacedSessionId.current) {
+      useSessionStore.getState().discard([replacedSessionId.current]);
+      replacedSessionId.current = undefined;
+    }
+    // 消费题库入口参数，避免返回选题后刷新又打开已经暂停的练习。
+    if (saved && !contextActive) setSessionId(undefined);
+    else if (saved && (fromBank || initialBank)) navigate('/quiz', { replace: true });
+  }, [contextActive, fromBank, initialBank, navigate, progress, setSessionId]);
+
+
+  useEffect(() => {
+    if (!session && !bankId && banksQuery.data?.length) setBankId(banksQuery.data[0].id);
+  }, [bankId, banksQuery.data, session]);
   useEffect(() => {
     const banks = banksQuery.data;
-    if (!banks?.length || bankId === undefined) return;
+    if (session || !banks?.length || bankId === undefined) return;
     if (!banks.some((bank) => bank.id === bankId)) setBankId(undefined);
-  }, [bankId, banksQuery.data]);
+  }, [bankId, banksQuery.data, session]);
   useEffect(() => {
+    if (session || (bankId !== undefined && selectionHydratedBank === bankId)) return;
     if (questionIds?.length) {
       setSelectionHydratedBank(bankId);
       setSelectedQuestionIds(questionIds);
@@ -181,10 +241,11 @@ export function QuizPage({ contextActive = true }: { contextActive?: boolean } =
       const restored = readIdSet(cachedPractice.quizSelection, bankId, available);
       setSelectedQuestionIds(restored ? restored.filter((id) => availableSet.has(id)) : available);
     }
-  }, [bankId, questionIds, questionsQuery.data, selectionHydratedBank]); // eslint-disable-line react-hooks/exhaustive-deps -- cachedPractice 每次渲染重读
+  }, [bankId, questionIds, questionsQuery.data, selectionHydratedBank, session]); // eslint-disable-line react-hooks/exhaustive-deps -- cachedPractice 每次渲染重读
   // 日历/今日队列/计划深链带来的 id 清单是「排程」而不是用户勾选，不写入记忆；
   // 本库勾选尚未套用前也不写，避免用切换前的旧勾选覆盖记忆。
-  usePersistSlice('practice', autoStart || fromQueue || fromPlanDeepLink || selectionHydratedBank !== bankId ? {} : {
+  usePersistSlice('practice', session || !allowProgressPersistence || !bankId || selectionHydratedBank !== bankId ? {} : {
+
     quizBankId: bankId,
     quizSelection: putScoped(cachedPractice.quizSelection, bankId, captureIdSet(selectedQuestionIds, questionsQuery.data?.length ?? 0))
   });
@@ -192,6 +253,11 @@ export function QuizPage({ contextActive = true }: { contextActive?: boolean } =
   const questionBySessionId = useMemo(() => new Map((session?.questions ?? []).map((item) => [item.id, item])), [session?.questions]);
   const currentEntry = curveQueue[index];
   const question = currentEntry ? questionBySessionId.get(currentEntry.resourceId) : undefined;
+  const answer = currentEntry && answerStates[currentEntry.entryId];
+  const draft = currentEntry && drafts[currentEntry.entryId];
+  const selected = answer?.selected ?? draft?.selected ?? [];
+  const textAnswer = answer?.textAnswer ?? draft?.textAnswer ?? '';
+  const result = answer?.result;
 
   const pageContext = useMemo(() => {
     if (!question) {
@@ -216,7 +282,7 @@ export function QuizPage({ contextActive = true }: { contextActive?: boolean } =
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
-      if (!contextActive || jumpDialogVisible || event.isComposing || !session) return;
+      if (!contextActive || submitting || jumpDialogVisible || leaveVisible || event.isComposing || !session) return;
       const target = event.target;
       if (target instanceof HTMLElement) {
         if (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable) return;
@@ -275,48 +341,85 @@ export function QuizPage({ contextActive = true }: { contextActive?: boolean } =
   });
 
   const start = async (): Promise<void> => {
+    if (submitting) return;
     if (!bankId && !questionIds?.length) {
       Message.warning('请先选择题库');
       return;
     }
+    // 从本轮原始题目取顺序，排除答错后追加的重现题。
+    const replacing = allowProgressPersistence ? session : undefined;
+    const plannedIds = replacing?.questions.map(item => item.id)
+
+      ?? (questionIds?.length && !fromBank ? questionIds : selectedQuestionIds);
+    if (!plannedIds.length) { Message.warning('请至少选择一道题'); return; }
+    setStarting(true);
     try {
-      const plannedIds = questionIds?.length && !fromBank ? questionIds : selectedQuestionIds;
-      if (!plannedIds.length) { Message.warning('请至少选择一道题'); return; }
       const newSession = await post<QuizSession>('/api/quiz/sessions', { bankId, questionIds: plannedIds, shuffle: false, limit: plannedIds.length });
+      if (replacing) {
+        if (!mounted.current || useSessionStore.getState().sessionId !== replacing.sessionId) return;
+        if (newSession.questions.length !== plannedIds.length) {
+          Message.warning('本轮有题目已被删除，请重新选择题目');
+          return;
+        }
+      }
+      replacedSessionId.current = replacing?.sessionId;
       setSession(newSession);
-      setSessionId(newSession.sessionId);
+      pendingResume.current = undefined;
       // 刷题保持原行为：单轮 + 错题延迟重现；多轮循环与组末复习仅用于背诵模式
       curveConfigRef.current = { ...readSessionCurveConfig(), loops: 1, strategy: 'gap', nextRoundOrder: 'original' };
       setCurveQueue(buildCurveQueue(newSession.questions.map((item) => item.id)));
       setCurveStates({});
       setIndex(0);
-      setSelected([]);
-      setTextAnswer('');
-      setResult(undefined);
+      setDrafts({});
       setAnswerStates({});
       setMasterPassword('');
       recommendShownRef.current = false;
       setRecommendVisible(false);
     } catch (error) {
       Message.error(friendlyMessage(error, '无法开始练习，请稍后重试'));
+    } finally {
+      setStarting(false);
     }
   };
 
-  /** 结束当前会话，回到练习初始（选题）界面。会话结束弹窗关闭与「重新选择」共用。 */
-  const resetToSetup = (): void => {
-    if (allowProgressPersistence) clearQuizProgress();
+  // 统计队列槽位，跳过的题、未提交的草稿、错题重现都仍需作答。
+  const remainingCount = useMemo(() => curveQueue.filter(entry => !answerStates[entry.entryId]).length,
+    [answerStates, curveQueue]);
+
+  const resetToSetup = (mode: 'end' | 'pause' | 'discarded' = 'end'): void => {
+    if (progress && mode === 'pause') {
+      if (!saveQuizDrafts(progress.session.sessionId, drafts) || !saveQuizProgress(progress, 'paused')) {
+        Message.error('进度保存失败，请检查可用空间后重试。');
+        return;
+      }
+    } else if (progress && mode === 'end') {
+      clearQuizProgress(progress.session.sessionId);
+    }
+    pendingResume.current = undefined;
+    replacedSessionId.current = undefined;
+    saveWarningShown.current = false;
+    setLeaveVisible(false);
     setSession(undefined);
-    setResult(undefined);
+    setDrafts({});
     setMasterPassword('');
     setAnswerStates({});
     setCurveQueue([]);
     setCurveStates({});
     setIndex(0);
-    setSelected([]);
-    setTextAnswer('');
     recommendShownRef.current = false;
     setRecommendVisible(false);
   };
+
+  // 背诵标签页打开时刷题仍挂载。后台已结束的练习不能在切回来后重新保存。
+  useEffect(() => {
+    if (contextActive || !allowProgressPersistence || !session) return;
+    return useSessionStore.subscribe((next, previous) => {
+      if (next.sessionId === session.sessionId || next.paused === previous.paused) return;
+      if (previous.paused.some(item => item.sessionId === session.sessionId)
+          && !next.paused.some(item => item.sessionId === session.sessionId)) resetToSetup('discarded');
+    });
+  }, [allowProgressPersistence, contextActive, session]);
+
 
   // Day-queue / deep-link: auto start once when questionIds present.
   useEffect(() => {
@@ -326,10 +429,23 @@ export function QuizPage({ contextActive = true }: { contextActive?: boolean } =
     // eslint-disable-next-line react-hooks/exhaustive-deps -- start once per deep link
   }, [autoStart, questionIds, session]);
 
-  const choose = (key: string): void => {
-    if (!question || result) return;
-    setSelected((current) => question.type === 'multiple' ? current.includes(key) ? current.filter((value) => value !== key) : [...current, key].sort() : [key]);
+  const editAnswer = (value: AnswerDraft): void => {
+    if (!currentEntry || !session || result || submitting) return;
+    const next = { ...drafts };
+    if (value.selected.length || value.textAnswer) next[currentEntry.entryId] = value;
+    else delete next[currentEntry.entryId];
+    setDrafts(next);
+    if (allowProgressPersistence) reportSave(saveQuizDrafts(session.sessionId, next));
   };
+
+  const choose = (key: string): void => {
+    if (!question) return;
+    const options = question.type !== 'multiple' ? [key]
+      : selected.includes(key) ? selected.filter(value => value !== key) : [...selected, key].sort();
+    editAnswer({ selected: options, textAnswer: '' });
+  };
+
+  const setTextAnswer = (text: string): void => editAnswer({ selected: [], textAnswer: text });
 
   const submit = async (): Promise<void> => {
     if (submitting || result) return;
@@ -339,16 +455,41 @@ export function QuizPage({ contextActive = true }: { contextActive?: boolean } =
       return;
     }
     const entryId = currentEntry.entryId;
-    setSubmitting(true);
+    setSubmitting(session.sessionId, true);
     try {
-      const submission = await post<SubmitResult>(`/api/quiz/sessions/${session.sessionId}/submit`, { questionId: question.id, userAnswer, timeSpent: 0, useAiGrading: question.type === 'essay', masterPassword: question.type === 'essay' && masterPassword ? masterPassword : undefined });
-      setResult(submission);
-      setAnswerStates((states) => ({ ...states, [entryId]: { selected: [...selected], textAnswer, result: submission } }));
+      // 只传原练习的题号，曲线队列里可能有同一道题的多个重现槽位。
+      const send = (resume: boolean) => post<SubmitResult>(`/api/quiz/sessions/${session.sessionId}/submit`, {
+        questionId: question.id, userAnswer, timeSpent: 0, useAiGrading: question.type === 'essay',
+        masterPassword: question.type === 'essay' && masterPassword ? masterPassword : undefined,
+        resumeQuestionIds: resume ? session.questions.map(item => item.id) : undefined
+      });
+      const restoring = pendingResume.current === session;
+      const submission = await send(restoring).catch((error: unknown) => {
+        // 页面仍在但后台单独重启时，只有明确未受理的请求才可补送一次。网络错误不能重试判分。
+        if (!restoring && error instanceof ApiError && error.code === 'quiz_session_missing') return send(true);
+        throw error;
+      });
+      pendingResume.current = undefined;
       // 会话内记忆曲线：答错延迟重现；新重现条目使用独立 entryId，不清除当前槽位的错题记录与红色标记。
-      if (submission.isCorrect != null || question.type === 'essay') {
-        const curve = applyCurveAnswer(curveQueue, index, submission.isCorrect ?? true, curveStates, curveConfigRef.current);
+      const curve = submission.isCorrect != null || question.type === 'essay'
+        ? applyCurveAnswer(curveQueue, index, submission.isCorrect ?? true, curveStates, curveConfigRef.current)
+        : { entries: curveQueue, states: curveStates };
+      const answered = { ...answerStates, [entryId]: { selected, textAnswer, result: submission } };
+      const remaining = { ...drafts };
+      delete remaining[entryId];
+      if (allowProgressPersistence) saveQuizDrafts(session.sessionId, remaining);
+      if (mounted.current) {
+        setDrafts(remaining);
+        setAnswerStates(answered);
         setCurveQueue(curve.entries);
         setCurveStates(curve.states);
+      } else if (allowProgressPersistence) {
+        reportSave(saveQuizProgress({
+          bankId: session.questions[0].bankId,
+          selectedQuestionIds: session.questions.map(item => item.id),
+          session, index, answerStates: answered, curveQueue: curve.entries,
+          curveStates: curve.states, curveConfig: curveConfigRef.current
+        }, 'background'));
       }
       // Right/wrong → mastery for memory curve when enrolled.
       // fromQueue: forceAdvance + planDate so backend clears 提前/到期 after a pass.
@@ -391,18 +532,13 @@ export function QuizPage({ contextActive = true }: { contextActive?: boolean } =
         });
     } catch (error) {
       Message.error(friendlyMessage(error, '提交失败，请稍后重试'));
-    } finally { setSubmitting(false); }
+    } finally { setSubmitting(session.sessionId, false); }
   };
 
   const showQuestion = (nextIndex: number): void => {
-    if (!session) return;
-    const nextEntry = curveQueue[nextIndex];
-    if (!nextEntry) return;
-    const saved = answerStates[nextEntry.entryId];
+    if (!session || submitting) return;
+    if (!curveQueue[nextIndex]) return;
     setIndex(nextIndex);
-    setSelected(saved?.selected ?? []);
-    setTextAnswer(saved?.textAnswer ?? '');
-    setResult(saved?.result);
   };
 
   const openSessionRecommend = (): void => {
@@ -426,7 +562,7 @@ export function QuizPage({ contextActive = true }: { contextActive?: boolean } =
   };
 
   const next = (): void => {
-    if (!session) return;
+    if (!session || submitting) return;
     if (index >= curveQueue.length - 1) {
       if (dayQueueMode && finishDayQueueStep(navigate)) {
         return;
@@ -487,37 +623,43 @@ export function QuizPage({ contextActive = true }: { contextActive?: boolean } =
     return (questionsQuery.data ?? []).filter((item) => selected.has(item.id));
   }, [bankId, questionIds, questionsQuery.data, selectedQuestionIds]);
 
-  return <main className="page">
+  const bankName = banksQuery.data?.find(bank => bank.id === session?.questions[0]?.bankId)?.name ?? '刷题';
+  const optionHints = !result && question
+    ? optionActions.slice(0, question.type === 'true_false' ? 2 : question.options.length)
+      .flatMap((id, i) => shortcutConfig[id].length ? [`${describeAccelerators(shortcutConfig[id], '/')} 选${i + 1}`] : [])
+    : [];
+  const primaryKey = result ? shortcutConfig.quizNext[0] : shortcutConfig.quizSubmit[0];
+
+  return <main className="page quiz-page">
     {dayQueueMode ? <DayQueueSessionBar /> : null}
-    <div className="page-heading">
-      <div><h1>刷题</h1><p>按筛选与编排顺序练习，提交后查看答案和解析。可用右上角 AI 助手讲解当前题。</p></div>
-      <Space>
-        <CompletePlanButton
-          planItemId={planItemId}
-          resourceType={planResourceId ? 'question' : undefined}
-          resourceId={planResourceId}
-        />
-        {!session ? (
-          <Button
-            icon={<CalendarPlus size={16} />}
-            disabled={!setupPlanQuestions.length}
-            onClick={() => openPlanForQuestions(setupPlanQuestions)}
-          >
-            加入计划{setupPlanQuestions.length ? `（${setupPlanQuestions.length}）` : ''}
-          </Button>
-        ) : null}
-        <Button icon={<Sparkles size={16} />} onClick={() => setAiOpen(true)}>问 AI</Button>
-        <Button icon={<RotateCcw size={16} />} onClick={resetToSetup}>重新选择</Button>
-        {!autoStart || !session ? (
-          <Button type="primary" icon={<Play size={16} />} onClick={() => void start()}>开始练习</Button>
-        ) : null}
+    {session ? <header className="quiz-session-heading">
+      <Button icon={<ArrowLeft size={16} />} disabled={submitting}
+        title={progress && remainingCount ? '返回选题，可选择是否保留本轮进度' : '返回选题'}
+        onClick={() => progress && remainingCount ? setLeaveVisible(true) : resetToSetup()}>返回</Button>
+      <h1 title={bankName}>{bankName}</h1>
+      <CompletePlanButton planItemId={planItemId} resourceType={planResourceId ? 'question' : undefined} resourceId={planResourceId} />
+      {/* 每轮使用独立按钮，避免重开后回车提交时再次触发重开。 */}
+      {(!autoStart || allowProgressPersistence) && <Button key={session.sessionId} icon={<RotateCcw size={16} />} disabled={submitting}
+        title="按原题序从第 1 题重新开始，清除本轮进度和草稿，保留已提交的作答记录" onClick={() => void start()}>重新开始</Button>}
+    </header> : <div className="page-heading quiz-setup-heading">
+      <h1>刷题</h1>
+      <Space wrap>
+        <CompletePlanButton planItemId={planItemId} resourceType={planResourceId ? 'question' : undefined} resourceId={planResourceId} />
+        <Button icon={<CalendarPlus size={16} />} disabled={!setupPlanQuestions.length} onClick={() => openPlanForQuestions(setupPlanQuestions)}>
+          加入计划{setupPlanQuestions.length ? `（${setupPlanQuestions.length}）` : ''}
+        </Button>
+        <Button key="start-quiz" type="primary" icon={<Play size={16} />} disabled={starting} onClick={() => void start()}>开始练习</Button>
       </Space>
-    </div>
+    </div>}
     {!session ? <section className="panel study-setup-panel">
       <div className="panel-header"><h2>练习设置</h2></div>
       <div className="panel-body">
         <Space direction="vertical" style={{ width: '100%' }} size="large">
-          <div><Text type="secondary">题库</Text><Select style={{ width: '100%', marginTop: 8 }} value={bankId} onChange={(value) => setBankId(Number(value))} placeholder="选择题库">
+          <div><Text type="secondary">题库</Text><Select style={{ width: '100%', marginTop: 8 }} value={bankId} disabled={starting} onChange={(value) => {
+            if (allowProgressPersistence) navigate(`/quiz?bankId=${Number(value)}`, { replace: true });
+            else setBankId(Number(value));
+
+          }} placeholder="选择题库">
             {banksQuery.data?.map((bank) => <Select.Option key={bank.id} value={bank.id}>{bank.name}（{bank.questionCount ?? 0} 道题）</Select.Option>)}
           </Select></div>
           {questionIds?.length ? <Tag color="green">{fromBank ? `已选题目：${questionIds.length} 题（可继续调整）` : `错题再练：${questionIds.length} 题`}</Tag> : null}
@@ -526,11 +668,17 @@ export function QuizPage({ contextActive = true }: { contextActive?: boolean } =
         </Space>
       </div>
     </section> : question ? <div className="study-session-layout">
-      <aside className="panel question-palette"><div className="panel-header"><h2>题号跳转</h2></div><div className="panel-body"><div className="palette-grid">{curveQueue.map((entry, itemIndex) => {
+      <aside className="panel question-palette"><div className="panel-header"><h2>答题卡</h2><Text type="secondary">已答 {curveQueue.length - remainingCount} / {curveQueue.length}</Text></div><div className="panel-body"><div className="palette-grid">{curveQueue.map((entry, itemIndex) => {
         const entryState = answerStates[entry.entryId];
         const statusClass = !entryState ? '' : entryState.result.isCorrect == null ? 'ungraded' : entryState.result.isCorrect ? 'answered' : 'wrong';
-        return <button type="button" key={entry.entryId} title={entry.attempt > 0 ? `第 ${entry.attempt + 1} 遍重现` : undefined} className={`palette-item ${itemIndex === index ? 'current' : ''} ${statusClass} ${entry.attempt > 0 ? 'repeat' : ''}`} onClick={() => jump(itemIndex)}>{itemIndex + 1}</button>;
-      })}</div><Text type="secondary">蓝色：当前 · 绿色：答对 · 红色：答错 · 灰底：未判分 · 橙色描边：重现题</Text></div></aside>
+        return <button type="button" key={entry.entryId} disabled={submitting} aria-current={itemIndex === index ? 'step' : undefined} title={entry.attempt > 0 ? `第 ${entry.attempt + 1} 遍重现` : undefined} className={`palette-item ${itemIndex === index ? 'current' : ''} ${statusClass} ${entry.attempt > 0 ? 'repeat' : ''}`} onClick={() => jump(itemIndex)}>{itemIndex + 1}</button>;
+      })}</div>
+        <div className="quiz-legend">
+          <span>当前</span><span className="correct">答对</span><span className="incorrect">答错</span>
+          <span className="ungraded">未判分</span><span className="repeat">重现题</span>
+        </div>
+      </div></aside>
+
       <div className="quiz-layout"><div className="quiz-card">
         <div className="quiz-progress"><span>第 {index + 1} / {curveQueue.length} 题</span>{currentEntry && currentEntry.attempt > 0 ? <Tag color="orange">第 {currentEntry.attempt + 1} 遍</Tag> : null}<Tag color={questionTypeColor(question.type)}>{questionTypeLabel(question.type)}</Tag></div>
         <div className="quiz-progress-track" aria-hidden="true"><div className="quiz-progress-fill" style={{ width: `${((index + 1) / Math.max(curveQueue.length, 1)) * 100}%` }} /></div>
@@ -540,7 +688,7 @@ export function QuizPage({ contextActive = true }: { contextActive?: boolean } =
           {question.options.map((option) => {
             const isCorrect = result?.isCorrect != null && result.correctAnswer.split(',').some((key) => key.trim().toUpperCase() === option.key.trim().toUpperCase());
             const isWrong = result?.isCorrect === false && selected.includes(option.key) && !isCorrect;
-            return <button key={option.key} type="button" disabled={Boolean(result)} className={`quiz-option ${selected.includes(option.key) ? 'selected' : ''} ${result && isCorrect ? 'correct' : ''} ${isWrong ? 'wrong' : ''}`} onClick={() => choose(option.key)}>
+            return <button key={option.key} type="button" disabled={submitting || Boolean(result)} className={`quiz-option ${selected.includes(option.key) ? 'selected' : ''} ${result && isCorrect ? 'correct' : ''} ${isWrong ? 'wrong' : ''}`} onClick={() => choose(option.key)}>
               <span className="quiz-key">{option.key}</span><MarkdownContent inline value={option.text} />
               {result && isCorrect ? <Check size={17} color="#2ba471" /> : null}
               {isWrong ? <X size={17} color="#f53f3f" /> : null}
@@ -551,15 +699,15 @@ export function QuizPage({ contextActive = true }: { contextActive?: boolean } =
           {([['true', '1', '正确'], ['false', '2', '错误']] as const).map(([val, keyNum, label]) => {
             const isCorrect = result?.isCorrect != null && result.correctAnswer === val;
             const isWrong = result?.isCorrect === false && selected.includes(val) && !isCorrect;
-            return <button key={val} type="button" disabled={Boolean(result)} className={`quiz-option true-false-btn ${selected.includes(val) ? 'selected' : ''} ${result && isCorrect ? 'correct' : ''} ${isWrong ? 'wrong' : ''}`} onClick={() => choose(val)}>
+            return <button key={val} type="button" disabled={submitting || Boolean(result)} className={`quiz-option true-false-btn ${selected.includes(val) ? 'selected' : ''} ${result && isCorrect ? 'correct' : ''} ${isWrong ? 'wrong' : ''}`} onClick={() => choose(val)}>
               <span className="quiz-key">{keyNum}</span><span>{label}</span>
               {result && isCorrect ? <Check size={17} color="#2ba471" /> : null}
               {isWrong ? <X size={17} color="#f53f3f" /> : null}
             </button>;
           })}
         </div>}
-        {question.type === 'fill' && <Input value={textAnswer} onChange={setTextAnswer} disabled={Boolean(result)} status={result?.isCorrect === false ? 'error' : undefined} size="large" placeholder="填写答案" allowClear />}
-        {question.type === 'essay' && <><Input.TextArea value={textAnswer} onChange={setTextAnswer} disabled={Boolean(result)} placeholder="写下你的解答；提交后将尝试使用已配置的 AI 模型结合参考答案给出辅助建议" autoSize={{ minRows: 7, maxRows: 16 }} />{!result && <Space direction="vertical" size={4} style={{ width: '100%', marginTop: 12 }}><Input.Password value={masterPassword} onChange={setMasterPassword} placeholder="可选：AI 配置使用主密码时在此输入" /><Text type="secondary">主密码仅保留在当前练习页面，不会写入答案记录。</Text></Space>}</>}
+        {question.type === 'fill' && <Input value={textAnswer} onChange={setTextAnswer} disabled={submitting || Boolean(result)} status={result?.isCorrect === false ? 'error' : undefined} size="large" placeholder="填写答案" allowClear />}
+        {question.type === 'essay' && <><Input.TextArea value={textAnswer} onChange={setTextAnswer} disabled={submitting || Boolean(result)} placeholder="写下你的解答；提交后将尝试使用已配置的 AI 模型结合参考答案给出辅助建议" autoSize={{ minRows: 7, maxRows: 16 }} />{!result && <Space direction="vertical" size={4} style={{ width: '100%', marginTop: 12 }}><Input.Password disabled={submitting} value={masterPassword} onChange={setMasterPassword} placeholder="可选：AI 配置使用主密码时在此输入" /><Text type="secondary">主密码仅保留在当前练习页面，不会写入答案记录。</Text></Space>}</>}
         {result && question.type !== 'essay' && <div className={`feedback ${result.isCorrect === true ? 'feedback-correct' : result.isCorrect === false ? 'feedback-wrong' : ''}`}><strong>{result.isCorrect == null ? (result.grading?.message || '作答已保存，本题暂无标准答案，不计对错。') : result.isCorrect ? '回答正确' : `回答错误，正确答案：${displayAnswer(question.type, result.correctAnswer)}`}</strong><MarkdownContent value={result.analysis || '这道题暂无解析。'} /></div>}
         {result && question.type === 'essay' && <div className={`feedback essay-feedback ${result.gradingStatus === 'ai_suggested' ? 'ai-suggested' : 'ungraded'}`}>
           {result.gradingStatus === 'ai_suggested' && result.grading ? <><strong>AI 辅助建议：{result.grading.suggestedCorrect ? '回答基本符合要点' : '回答仍需完善'}</strong><div className="grading-metrics"><Tag color="arcoblue">建议得分 {Math.round(result.grading.score ?? 0)}</Tag><Tag>置信度 {Math.round((result.grading.confidence ?? 0) * 100)}%</Tag></div><MarkdownContent value={result.grading.explanation || '模型没有提供说明。'} /></> : <strong>{result.grading?.message || '答案已保存，AI 辅助判题不可用。'}</strong>}
@@ -575,11 +723,25 @@ export function QuizPage({ contextActive = true }: { contextActive?: boolean } =
         </div>
       </div>
       <div className="quiz-nav-bar">
-        <Button type="text" className="quiz-nav-btn" icon={<ChevronLeft size={16} />} disabled={index === 0} onClick={previous}>上一题</Button>
-        {!jumpDialogVisible ? <Text type="secondary" className="quiz-nav-hint">{[!result && question ? optionActions.slice(0, question.type === 'true_false' ? 2 : question.options.length).flatMap((id, i) => shortcutConfig[id].length ? [`${describeAccelerators(shortcutConfig[id], '/')} 选${i + 1}`] : []).join('，') : '', shortcutHint].filter(Boolean).join('，')}</Text> : null}
-        <Button type="text" className="quiz-nav-btn" disabled={index >= curveQueue.length - 1 && !result} onClick={next}>{index === curveQueue.length - 1 ? '完成' : '下一题'}<ChevronRight size={16} /></Button>
+        <Button type="text" className="quiz-nav-btn" icon={<ChevronLeft size={16} />} disabled={submitting || index === 0} onClick={previous}>上一题</Button>
+        {!jumpDialogVisible && <div className="quiz-nav-hint" title={[...optionHints, shortcutHint].filter(Boolean).join('，')}>
+          {primaryKey && <span><kbd>{describeAccelerator(primaryKey)}</kbd> {result ? index === curveQueue.length - 1 ? '完成' : '下一题' : '提交'}</span>}
+          {!!shortcutConfig.quizJump.length && <span><kbd>{describeAccelerators(shortcutConfig.quizJump, '/')}</kbd> 按题号跳转</span>}
+        </div>}
+
+        <Button type="text" className="quiz-nav-btn" disabled={submitting || (index >= curveQueue.length - 1 && !result)} onClick={next}>{index === curveQueue.length - 1 ? '完成' : '下一题'}<ChevronRight size={16} /></Button>
       </div>
     </div></div> : <Empty description="题库中没有可练习的题目" />}
+    <Modal visible={leaveVisible && contextActive} title="要保留本轮进度吗？" autoFocus={false}
+      style={{ width: 420, maxWidth: 'calc(100vw - 32px)' }} onCancel={() => setLeaveVisible(false)}
+      footer={<div className="quiz-leave-actions">
+        <Button type="text" onClick={() => setLeaveVisible(false)}>取消</Button>
+        <Button onClick={() => resetToSetup('end')} title="清除本轮进度和草稿，保留已提交的作答记录">不保留</Button>
+        <Button type="primary" onClick={() => resetToSetup('pause')}>保留进度</Button>
+      </div>}>
+      <p className="quiz-leave-copy">还有 {remainingCount} 题未作答。保留进度后，可从右上角「后台任务」继续练习。</p>
+      <Text type="secondary">无论如何选择，已提交的作答记录都会保留。</Text>
+    </Modal>
     <QuestionNumberJumpDialog visible={contextActive && jumpDialogVisible && !!session} maxQuestionNumber={curveQueue.length} onJump={jump} onClose={() => setJumpDialogVisible(false)} />
     <AddToNoteModal question={noteQuestion} visible={noteVisible} onClose={() => setNoteVisible(false)} />
     <AddToPlanModal
@@ -591,7 +753,7 @@ export function QuizPage({ contextActive = true }: { contextActive?: boolean } =
     />
     <SessionPlanRecommendModal
       visible={recommendVisible}
-      onClose={resetToSetup}
+      onClose={() => resetToSetup()}
       sessionType="quiz"
       payload={recommendPayload}
     />

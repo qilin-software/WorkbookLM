@@ -67,7 +67,10 @@ AI 助手自 v0.8 起是独立系统窗口：主进程维护唯一的助手窗�
 - **读**：`readViewState()` / `readPageSlice(page)` / `readLastRoute()`，先与存储原文比对再解析（模块内缓存，7 个页面共用一次 `JSON.parse`），并把未落盘的待写入补丁叠加上去，因此同一渲染内读到的永远是最新值。  
 - **写**：`persistViewState(page, partial)` 按页浅合并 + JSON 去重 + 300ms 尾部防抖；`recordRoute(pathname)` 只接受侧栏白名单路径，并把 `/quiz`、`/memorize` 折叠为 `/practice`；`pagehide` / `beforeunload` 调 `flushViewState()` 兜底。  
 - **容错**：`normalizeViewState` 永不抛错——损坏 JSON、未知页名、非正整数 id、越界枚举一律丢弃；勾选列表按 `IdSet`/`KeySet` 编码（整库勾选 → `all` 哨兵），上限 500 id / 200 key / 4 个作用域。作用域图另存 `recent`（旧→新，封顶 4 条）：数字型 key 在对象里只会按升序枚举，光靠键序表达不了「最近用过」，所以淘汰时按 `recent` 从旧到新出局、且永不淘汰正在写入的那个库。超预算先截断后放弃写入。  
-- **硬约束**：`ui.viewState.v1` **绝不**持久化密码（如刷题页的题库主密码）、笔记脏缓冲、`answerStates`、SM-2 会话内去重表与任何「进行中的会话」状态；进行中的日队列会话仍留在 sessionStorage（`drill.dayQueueSession`）。自 2026-12-27（PR #82）起，**常规**刷题 / 背题 / 背知识点的进行中进度改由独立版本化模块 `lib/practiceProgress.ts`（`drill.quiz.progress.v1` / `drill.study.progress.v1` / `drill.knowledge.progress.v1`）持久化并在切页、刷新或重启后自动恢复；来自日历 / 今日队列 / 题库带参深链的会话跳过该快照，避免自动续考污染，完成弹窗关闭或主动点击「重新选择 / 结束背诵」时立即清空。
+- **视图与练习进度分开保存**。`ui.viewState.v1` 不保存密码、笔记脏缓冲、`answerStates`、SM-2 会话内去重表或进行中的会话。今日队列仍用 sessionStorage 的 `drill.dayQueueSession`。常规进度由 `lib/practiceProgress.ts` 独立管理。背题、背知识点分别沿用 `drill.study.progress.v1`、`drill.knowledge.progress.v1`，完成后关闭弹窗或结束背诵时清除对应进度。
+- **刷题按轮保存**。localStorage 的 `drill.quiz.sessions.v1` 记录活动会话和各轮摘要。「后台任务」从摘要列出暂停的练习。每轮的题目、队列、题号和已判结果写入 `drill.quiz.progress.v1.<sessionId>`，未提交的选项和文字按队列条目 `entryId` 写入 `drill.quiz.drafts.v1.<sessionId>`，主密码只留在页面内存。旧版单轮快照沿用 `drill.quiz.progress.v1` 原键直到该轮结束。
+- **切换与恢复**。常规刷题和题库手选入口可续答，手选按最终题序保存。错题再练、日历计划、今日队列和自动开始的练习与常规进度隔离。切换题库会保留原练习。后端重启后，首次续答通过 [`submit`](api-contracts.md#22-刷题与错题) 校验原题目清单并重建内存会话，继续使用 SQLite 中同一 `session_id` 的作答记录。
+- **返回与重新开始**。「返回」按队列条目的 `entryId` 统计尚未提交的题目。若有未答题，选择保留时先保存草稿和进度，再清空索引中的活动会话指针，刷新后停在选题页。选择不保留、全部答完后返回、在后台结束或完成后关闭推荐弹窗只清对应一轮。「重新开始」按原题序创建新会话，新进度保存成功后才移除旧快照和草稿。
 - **写入时序**：勾选类面板（题库、刷题、背题、背知识点）在本库记忆**尚未套用前不得写回**，否则切库瞬间的空值会把用户记下的选择静默覆盖；而这个「已套用」标记**必须是 state 而不是渲染期读的 ref**——套用结果与当前值相同时 React 会跳过重渲染，ref 门闩会让写入器再也不运行（背知识点切库记不下来就是这么来的）。日历跨零点跟随「今天」时也要判断当前视图年月是否就是旧的今天所在月——停在记忆里翻到的上月等同「用户在看别处」，只刷数据不跳视图。  
 - **开关**：`sessionPrefs` 的 `ui.rememberViewState`（默认开）；关闭时读写全部 no-op，且设置页会立即 `clearViewState()`。  
 - **落点**：`App.tsx` 的 `/` 与 `*` 重定向到 `readLastRoute() ?? '/notebooks'`；各页遵循「URL/深链 > 记忆 > 默认首项」的优先级，删除实体后由各页既有的剪枝 effect 回落。
