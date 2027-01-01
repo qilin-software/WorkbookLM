@@ -1,21 +1,47 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   applyCurveAnswer,
   buildCurveQueue,
+  DEFAULT_QUIZ_CURVE_CONFIG,
   DEFAULT_SESSION_CURVE_CONFIG,
   deriveStubbornIds,
   describeSessionCurveConfig,
   emptyCurveState,
   normalizeSessionCurveConfig,
-  STUBBORN_REPEAT_THRESHOLD
+  readSessionCurveConfig,
+  STUBBORN_REPEAT_THRESHOLD,
+  writeSessionCurveConfig
 } from './sessionCurve';
 import type { CurveItemState, SessionCurveConfig } from './sessionCurve';
 
 const CONFIG: SessionCurveConfig = { ...DEFAULT_SESSION_CURVE_CONFIG };
-/** 旧版单轮行为：gap 策略（刷题模式固定使用） */
+/** 刷题默认的延迟重现策略 */
 const GAP_CONFIG: SessionCurveConfig = { ...CONFIG, strategy: 'gap' };
 
 const ids = (entries: { resourceId: number }[]): number[] => entries.map((entry) => entry.resourceId);
+
+describe('刷题与背诵偏好', () => {
+  afterEach(() => localStorage.clear());
+
+  it('升级保留单轮刷题的旧参数，先改背诵也不会改变它们', () => {
+    localStorage.setItem('session.curveConfig', JSON.stringify({ ...CONFIG, loops: 5, gap: 7, maxRepeats: 2, nextRoundOrder: 'random' }));
+    const previous = { ...DEFAULT_QUIZ_CURVE_CONFIG, gap: 7, maxRepeats: 2 };
+    expect(readSessionCurveConfig('quiz')).toEqual(previous);
+    writeSessionCurveConfig({ ...CONFIG, enabled: false });
+    expect(readSessionCurveConfig('quiz')).toEqual(previous);
+    writeSessionCurveConfig({ ...CONFIG, loops: 2 }, 'quiz');
+    expect(readSessionCurveConfig()).toEqual({ ...CONFIG, enabled: false });
+    expect(readSessionCurveConfig('quiz').loops).toBe(2);
+  });
+
+  it('刷题配置缺少字段或损坏时回退到单轮延迟重现', () => {
+    for (const raw of ['{}', '{bad']) {
+      localStorage.setItem('session.quizCurveConfig', raw);
+      expect(readSessionCurveConfig('quiz')).toEqual(DEFAULT_QUIZ_CURVE_CONFIG);
+      expect(readSessionCurveConfig()).toEqual(CONFIG);
+    }
+  });
+});
 
 describe('sessionCurve', () => {
   it('builds an initial single-round queue with one entry per resource', () => {
@@ -175,6 +201,17 @@ describe('sessionCurve', () => {
     // 次轮块：2（上轮最后答错）排最前
     const nextRoundIds = entries.filter((entry) => entry.round === 1).map((entry) => entry.resourceId);
     expect(nextRoundIds).toEqual([2, 1, 3]);
+  });
+
+  it('末题过关跳过后续轮次或未判分时，仍按错题优先排列下一轮', () => {
+    const queue = buildCurveQueue([1, 2, 3], 2);
+    const config: SessionCurveConfig = { ...CONFIG, skipPassed: true, nextRoundOrder: 'wrongFirst' };
+    const states = { 2: { ...emptyCurveState(), lastRoundWrong: true } };
+    const passed = applyCurveAnswer(queue, 2, true, states, config);
+    expect(ids(passed.entries)).toEqual([1, 2, 3, 2, 1]);
+    const ungraded = applyCurveAnswer(queue, 2, null, states, config);
+    expect(ids(ungraded.entries)).toEqual([1, 2, 3, 2, 1, 3]);
+    expect(ungraded.states[3]).toBeUndefined();
   });
 
   it('does nothing when disabled', () => {

@@ -4,11 +4,11 @@ import { useQuery } from '@tanstack/react-query';
 import { Trash2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { get } from '../lib/api';
-import { activateQuizProgress, type QuizProgressEntry } from '../lib/practiceProgress';
+import { activateQuizProgress, memorizeProgress, type QuizProgressEntry } from '../lib/practiceProgress';
 import type { Bank } from '../lib/types';
 import { useSessionStore } from '../stores/sessionStore';
 
-/** 暂停的刷题只展示本地进度，不占用运行中任务，也不参与退出确认。 */
+/** 暂停的练习只展示本地进度，不占用运行中任务，也不参与退出确认。 */
 export function PausedQuizzes({ entries, onClose }: { entries: QuizProgressEntry[]; onClose: () => void }) {
   const navigate = useNavigate();
   const discard = useSessionStore(state => state.discard);
@@ -20,18 +20,21 @@ export function PausedQuizzes({ entries, onClose }: { entries: QuizProgressEntry
   const allSelected = available.length > 0 && selected.length === available.length;
 
   function describe(entry: QuizProgressEntry) {
-    const name = banks?.find(bank => bank.id === entry.bankId)?.name ?? `题库 #${entry.bankId}`;
-    const progress = `第 ${entry.index + 1} / ${entry.total} 题`;
+    const bank = banks?.find(bank => bank.id === entry.bankId)?.name ?? `题库 #${entry.bankId}`;
+    const name = entry.kind ? `${entry.kind === 'knowledge' ? '背知识点' : '背题'} · ${bank}` : bank;
+    const progress = `第 ${entry.index + 1} / ${entry.total} ${entry.kind === 'knowledge' ? '个知识点' : '题'}`;
     return { name, progress, time: new Date(entry.savedAt).toLocaleString('zh-CN') };
   }
 
-  function resume(sessionId: string) {
-    if (!activateQuizProgress(sessionId)) {
+  function resume({ kind, sessionId }: QuizProgressEntry) {
+    const activate = kind ? memorizeProgress[kind].activate : activateQuizProgress;
+    if (!activate(sessionId)) {
       Message.error('无法打开这轮练习，请检查进度是否仍存在');
       return;
     }
     onClose();
-    navigate('/quiz');
+    if (kind) navigate('/memorize', { state: { memorizeTarget: kind } });
+    else navigate('/quiz');
   }
 
   function confirmDelete(items: QuizProgressEntry[]) {
@@ -83,7 +86,7 @@ export function PausedQuizzes({ entries, onClose }: { entries: QuizProgressEntry
             else next.delete(sessionId);
             setSelection(next);
           }}>{info}</Checkbox> : <>
-          <button type="button" className="paused-quiz-open" title="点击继续练习" onClick={() => resume(sessionId)}>
+          <button type="button" className="paused-quiz-open" title="点击继续练习" onClick={() => resume(entry)}>
             {info}
           </button>
           <Button className="paused-quiz-delete" size="small" type="text" status="danger" disabled={busy}

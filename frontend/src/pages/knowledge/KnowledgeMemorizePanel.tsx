@@ -1,22 +1,18 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Button, Empty, Select, Space, Spin, Tag, Tooltip, Tree, Typography } from '@arco-design/web-react';
-import { BookOpenCheck, SlidersHorizontal } from 'lucide-react';
+import { Button, Empty, Select, Space, Spin, Tag, Tree, Typography } from '@arco-design/web-react';
+import { Play } from 'lucide-react';
 import { get } from '../../lib/api';
 import type { Bank, KnowledgePoint, Question } from '../../lib/types';
 import { buildKnowledgeTree } from '../../lib/knowledgeTree';
 import type { KnowledgeTreeNode } from '../../lib/knowledgeTree';
-import { describeSessionCurveConfig, readSessionCurveConfig } from '../../lib/sessionCurve';
-import { SessionCurveSettingsModal } from '../../components/SessionCurveSettingsModal';
+import { readSessionCurveConfig } from '../../lib/sessionCurve';
+import { PracticeSettingsHeader } from '../../components/PracticeControls';
 import { KnowledgeMemorizeSession } from './KnowledgeMemorizeSession';
 import { usePersistSlice } from '../../hooks/useViewState';
 import { captureKeySet, putScoped, readKeySet, readPageSlice } from '../../lib/viewState';
 import { useRegisterPageContext } from '../../hooks/useRegisterPageContext';
-import {
-  clearKnowledgeMemorizeProgress,
-  loadKnowledgeMemorizeProgress,
-  saveKnowledgeMemorizeProgress
-} from '../../lib/practiceProgress';
+import { loadKnowledgeMemorizeProgress } from '../../lib/practiceProgress';
 
 interface TreeDatum {
   key: string;
@@ -49,9 +45,9 @@ export function KnowledgeMemorizePanel({ contextActive = true }: { contextActive
   const resolvedBankId = bankId ?? banksQuery.data?.[0]?.id;
   useEffect(() => {
     const banks = banksQuery.data;
-    if (!banks?.length || bankId === undefined) return;
+    if (restoredProgress || !banks?.length || bankId === undefined) return;
     if (!banks.some((bank) => bank.id === bankId)) setBankId(undefined);
-  }, [bankId, banksQuery.data]);
+  }, [bankId, banksQuery.data, restoredProgress]);
   const pointsQuery = useQuery({
     queryKey: ['knowledge-points', resolvedBankId],
     queryFn: () => get<KnowledgePoint[]>(`/api/knowledge-points${resolvedBankId ? `?bankId=${resolvedBankId}` : ''}`),
@@ -82,7 +78,6 @@ export function KnowledgeMemorizePanel({ contextActive = true }: { contextActive
   // 背诵清单 = 勾选范围 ∩ 叶子卡片：父节点/章节节点只用于圈定范围，不作为背诵条目；顺序 = 文档树顺序
   const selectedIds = useMemo(() => tree.flatList.filter((node) => node.children.length === 0 && effectiveChecked.has(String(node.id))).map((node) => node.id), [tree, effectiveChecked]);
 
-  const [curveSettingsVisible, setCurveSettingsVisible] = useState(false);
   const [curveSummary, setCurveSummary] = useState(() => readSessionCurveConfig());
   const [sessionIds, setSessionIds] = useState<number[] | undefined>(restoredProgress?.sessionIds);
   useRegisterPageContext({ kind: 'knowledge', title: '背知识点（未开始）', route: '/practice',
@@ -91,15 +86,11 @@ export function KnowledgeMemorizePanel({ contextActive = true }: { contextActive
   }, contextActive && !sessionIds?.length);
 
   const finishSession = (): void => {
-    clearKnowledgeMemorizeProgress();
+    setCurveSummary(readSessionCurveConfig());
     setRestoredProgress(null);
     setSessionIds(undefined);
   };
 
-  const handleBankChange = (id: number): void => {
-    setBankId(id);
-    finishSession();
-  };
 
   // 勾选覆盖整棵树时等价于「全选」，按 all 哨兵存，避免写入上千个节点 key。
   // 本库勾选尚未套用前（hydratedBank 不匹配）不写，避免用上一个库的勾选覆盖记忆。
@@ -110,81 +101,48 @@ export function KnowledgeMemorizePanel({ contextActive = true }: { contextActive
   });
 
   if (sessionIds?.length) {
-    return <main className="page">
-      <div className="page-heading">
-        <div><h1>背知识点</h1><p>短周期记忆曲线：{describeSessionCurveConfig(curveSummary)}</p></div>
-      </div>
-      {pointsQuery.isLoading && !points.length ? (
-        <div style={{ textAlign: 'center', padding: 48 }}><Spin tip="正在恢复背诵进度…" /></div>
-      ) : (
-        <KnowledgeMemorizeSession
-          contextActive={contextActive}
-          points={points}
-          questions={questionsQuery.data ?? []}
-          ids={sessionIds}
-          initialProgress={restoredProgress}
-          onProgressChange={(snapshot) => saveKnowledgeMemorizeProgress({
-            bankId: resolvedBankId,
-            sessionIds,
-            ...snapshot
-          })}
-          onFinish={finishSession}
-        />
-      )}
+    return <main className="page quiz-page">
+      <KnowledgeMemorizeSession
+        heading={currentBank?.name ?? '背知识点'} bankId={resolvedBankId}
+        contextActive={contextActive} points={points} questions={questionsQuery.data ?? []}
+        ids={sessionIds} initialProgress={restoredProgress} onFinish={finishSession}
+      />
     </main>;
   }
 
-  return <main className="page">
-    <div className="page-heading">
-      <div><h1>背知识点</h1><p>按知识树勾选背诵范围（勾父节点即整棵子树），只背叶子卡片，用短周期记忆曲线循环背诵。</p></div>
-      <Space>
-        <Select value={resolvedBankId} onChange={(v) => handleBankChange(Number(v))} placeholder="选择知识库" style={{ width: 200 }}>
-          {banksQuery.data?.map((bank) => <Select.Option key={bank.id} value={bank.id}>{bank.name}</Select.Option>)}
-        </Select>
-        <Tooltip content="设置循环轮数、错题重复策略等">
-          <Button icon={<SlidersHorizontal size={16} />} onClick={() => setCurveSettingsVisible(true)}>记忆曲线 · {describeSessionCurveConfig(curveSummary)}</Button>
-        </Tooltip>
-      </Space>
+  const leafCount = tree.flatList.filter(node => node.children.length === 0).length;
+  const allSelected = selectedIds.length === leafCount;
+  return <main className="page quiz-page">
+    <div className="page-heading quiz-setup-heading">
+      <h1>背知识点</h1>
+      <Button type="primary" icon={<Play size={16} />} disabled={!selectedIds.length || hydratedBank !== resolvedBankId}
+        onClick={() => setSessionIds([...selectedIds])}>开始背知识点</Button>
     </div>
-    <section className="panel memorize-picker-panel">
-      <div className="panel-header">
-        <h2>选择背诵范围</h2>
-        <Space>
-          <Button size="small" onClick={() => setCheckedKeys(allKeys)}>全选</Button>
-          <Button size="small" onClick={() => setCheckedKeys([])}>清空</Button>
+    <section className="panel study-setup-panel">
+      <PracticeSettingsHeader config={curveSummary} onSaved={setCurveSummary} count={selectedIds.length} />
+      <div className="panel-body">
+        <Space direction="vertical" style={{ width: '100%' }} size="large">
+          <div><Typography.Text type="secondary">知识库</Typography.Text>
+            <Select value={resolvedBankId} onChange={value => setBankId(Number(value))}
+              placeholder="选择知识库" style={{ width: '100%', marginTop: 8 }}>
+              {banksQuery.data?.map(bank => <Select.Option key={bank.id} value={bank.id}>{bank.name}</Select.Option>)}
+            </Select>
+          </div>
+          {points.length ? <>
+            <Space wrap>
+              <Button onClick={() => setCheckedKeys(allSelected ? [] : undefined)}>
+                {allSelected ? '取消全选' : '全选'}（{leafCount}）
+              </Button>
+              <Tag color="arcoblue">已选 {selectedIds.length} 个知识点</Tag>
+              <Typography.Text type="secondary">勾选章节可选中整章，背诵时只展示末级知识点。</Typography.Text>
+            </Space>
+            <div className="memorize-tree">
+              <Tree checkable blockNode checkedKeys={checkedKeys ?? allKeys} defaultExpandedKeys={topKeys}
+                treeData={treeData} onCheck={keys => setCheckedKeys((keys as string[]) ?? [])} />
+            </div>
+          </> : pointsQuery.isLoading ? <Spin /> : <Empty description="该知识库暂无知识点，请先到「知识点」页导入或新建" />}
         </Space>
       </div>
-      <div className="panel-body">
-        {points.length ? (
-          <div className="memorize-picker-layout">
-            <div className="memorize-tree">
-              <Tree
-                checkable
-                blockNode
-                checkedKeys={checkedKeys ?? allKeys}
-                defaultExpandedKeys={topKeys}
-                treeData={treeData}
-                onCheck={(keys) => setCheckedKeys((keys as string[]) ?? [])}
-              />
-            </div>
-            <aside className="memorize-picker-summary">
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>勾选节点即选中其整棵子树；父节点/章节节点只圈定范围，只背叶子卡片，按文档顺序循环。</Typography.Text>
-              <div style={{ margin: '12px 0' }}>
-                <Tag color="arcoblue">已选 {selectedIds.length} 个叶子卡片</Tag>
-              </div>
-              <div className="setup-actions">
-                <Button type="primary" icon={<BookOpenCheck size={16} />} disabled={!selectedIds.length} onClick={() => setSessionIds([...selectedIds])}>开始背知识点（{selectedIds.length}）</Button>
-              </div>
-            </aside>
-          </div>
-        ) : <Empty description="该知识库暂无知识点，请先到「知识点」页导入或新建" />}
-      </div>
     </section>
-    <SessionCurveSettingsModal
-      visible={curveSettingsVisible}
-      onClose={() => setCurveSettingsVisible(false)}
-      itemCount={selectedIds.length}
-      onSaved={(config) => setCurveSummary(config)}
-    />
   </main>;
 }

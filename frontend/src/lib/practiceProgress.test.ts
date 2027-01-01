@@ -111,6 +111,12 @@ describe('practiceProgress', () => {
     expect(localStorage.getItem(LS_QUIZ_PROGRESS)).toBeNull();
   });
 
+  it('没有保存曲线配置的旧进度仍按单轮恢复', () => {
+    localStorage.setItem('session.quizCurveConfig', JSON.stringify({ ...DEFAULT_SESSION_CURVE_CONFIG, loops: 5 }));
+    localStorage.setItem(LS_QUIZ_PROGRESS, JSON.stringify({ ...quizProgress('old', 1, [11], 0), version: 1, curveConfig: undefined }));
+    expect(loadQuizProgress()?.curveConfig).toMatchObject({ loops: 1, strategy: 'gap' });
+  });
+
   it('同库多轮按最近使用、指定编号或选题顺序查找，结束一轮不影响其余进度', () => {
     saveQuizProgress(quizProgress('one', 1, [11, 12], 1));
     saveQuizProgress(quizProgress('two', 1, [12, 11], 0));
@@ -157,6 +163,27 @@ describe('practiceProgress', () => {
     expect(loadQuizProgress()?.session.sessionId).toBe('valid');
     clearQuizProgress('broken');
     expect(listQuizProgress().map(item => item.sessionId)).toEqual(['valid']);
+  });
+
+  it('旧版背诵快照仅恢复最后一次已知评分，另存新进度和删除时互不覆盖', () => {
+    const curveQueue = buildCurveQueue([5], 3);
+    const old = {
+      bankId: 2, sessionIds: [5], curveQueue, curveLoops: 3, version: 1,
+      curveConfig: DEFAULT_SESSION_CURVE_CONFIG, index: 2, savedAt: 22,
+      curveStates: { 5: { lastRatedEntryId: curveQueue[1].entryId } },
+      submittedRatings: [[5, false]]
+    };
+    for (const key of [LS_STUDY_PROGRESS, LS_KNOWLEDGE_PROGRESS]) localStorage.setItem(key, JSON.stringify(old));
+    const study = loadStudyProgress()!;
+    const knowledge = loadKnowledgeMemorizeProgress()!;
+    expect(study.entryRatings).toEqual({ [curveQueue[1].entryId]: false });
+    expect(knowledge.entryRatings).toEqual(study.entryRatings);
+    expect(knowledge.sessionId).not.toBe(study.sessionId);
+    saveStudyProgress({ ...study, sessionId: 'questions:new', index: 0 });
+    expect(loadStudyProgress(study.sessionId)?.index).toBe(2);
+    clearStudyProgress(study.sessionId);
+    expect(loadStudyProgress()?.index).toBe(0);
+    expect(loadKnowledgeMemorizeProgress()?.index).toBe(2);
   });
 
   it('round-trips study and knowledge memorize snapshots and clears all', () => {
