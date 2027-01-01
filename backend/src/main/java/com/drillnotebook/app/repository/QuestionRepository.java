@@ -42,6 +42,18 @@ public class QuestionRepository {
         return jdbc.query("SELECT * FROM question WHERE id IN (" + placeholders + ")", rowMapper, ids.toArray());
     }
 
+    /** 恢复练习时只检查题号，不必把整套题干、选项和解析读进内存。 */
+    public boolean hasAllQuestions(List<Long> ids) {
+        if (ids.isEmpty()) return false;
+        String placeholders = String.join(",", Collections.nCopies(ids.size(), "?"));
+        return jdbc.queryForObject("SELECT COUNT(*) FROM question WHERE id IN (" + placeholders + ")",
+                Integer.class, ids.toArray()) == ids.size();
+    }
+
+    public List<Long> answeredQuestionIds(String sessionId) {
+        return jdbc.queryForList("SELECT DISTINCT question_id FROM answer_record WHERE session_id = ?", Long.class, sessionId);
+    }
+
     public QuestionRecord findById(long id) {
         return jdbc.queryForObject("SELECT * FROM question WHERE id = ?", rowMapper, id);
     }

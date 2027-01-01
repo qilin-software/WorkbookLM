@@ -33,7 +33,7 @@ docs/
 | 文档 | 内容 |
 |---|---|
 | [state/architecture.md](state/architecture.md) | 项目架构、进程与模块边界、数据与便携约定 |
-| [state/v0.8.5-features.md](state/v0.8.5-features.md) | v0.8.5 开发中，首项为导入后编辑题目详情 |
+| [state/v0.8.5-features.md](state/v0.8.5-features.md) | v0.8.5 开发中，支持编辑导入题、重启后续答和多轮练习切换 |
 | [state/v0.8.3-features.md](state/v0.8.3-features.md) | v0.8.3 上下文管理与压缩（continuation-v3）、实时流式与过程折叠、缓存用量口径及 `test` 近期紧急修复（PR #82）已实现并通过工程验证 |
 | [state/v0.8.1-features.md](state/v0.8.1-features.md) | v0.8.1 功能与既有验证：失败重连、会话内对话跳转、助手模型选择持久化及页面适配 |
 | [state/data-model.md](state/data-model.md) | 当前数据库表与关键约束（schema 23），完整 DDL 以 `backend/src/main/resources/schema.sql` 为准 |
