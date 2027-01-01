@@ -2,6 +2,7 @@ package com.drillnotebook.app.repository;
 
 import com.drillnotebook.app.config.ImmediateTransaction;
 import com.drillnotebook.app.model.ContextSource;
+import com.drillnotebook.app.service.ChatSupplement;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.List;
@@ -88,7 +89,14 @@ public class ChatContextCheckpointRepository {
                 // Accepted supplements are task anchors, never summary coverage that removes current input.
                 try (var pending = connection.prepareStatement("SELECT request_id, payload_cipher, payload_meta, reply_offset FROM ai_chat_pending WHERE parent_request_id = ? AND state IN ('CLAIMED','SENDING','RECEIVED','UNKNOWN') ORDER BY request_id")) {
                     pending.setString(1, row.getString(1));
-                    try (var items = pending.executeQuery()) { while (items.next()) for (int i = 1; i <= 4; i++) appendIdentity(identity, items.getString(i)); }
+                    try (var items = pending.executeQuery()) {
+                        while (items.next()) {
+                            appendIdentity(identity, items.getString(1));
+                            appendIdentity(identity, items.getString(2));
+                            appendIdentity(identity, ChatSupplement.contextMeta(items.getString(3)));
+                            appendIdentity(identity, items.getString(4));
+                        }
+                    }
                 }
                 return Optional.of(new ContextSource("ANCHOR", String.valueOf(turnId), turnId, row.getString(1), 1,
                         com.drillnotebook.app.service.ChatContextEntryService.fingerprint(identity.toString())));

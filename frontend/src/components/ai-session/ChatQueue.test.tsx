@@ -46,4 +46,32 @@ describe('贴边队列', () => {
       { requestId: 'u', userText: '未知', replyOffset: 4, state: 'UNKNOWN' }
     ]).map((p) => [p.role, p.text])).toEqual([['assistant', '原答'], ['user', '补充'], ['assistant', '后答']]);
   });
+  it('第二次插话沿用整轮工具序号，压缩标识转换为各段内的位置，空段不重复内容', () => {
+    const first = { requestId: 's', userText: '补充一', state: 'RECEIVED', replyOffset: 1,
+      processPosition: { tools: 1, segments: 1, compactions: 1, reasoningOffset: 1 } };
+    const second = { ...first, requestId: 't', userText: '补充二', replyOffset: 2,
+      processPosition: { tools: 2, segments: 2, compactions: 2, reasoningOffset: 2 } };
+    const parts = splitReply('甲乙丙', [first, second], {
+      reasoning: '一二三',
+      toolActivities: [1, 2].map(sequence => ({ sequence, toolName: 'read_notebook', state: 'FINISHED', outcome: 'OK',
+        count: 1, startedAt: null, elapsedMs: 0, availability: null, incomplete: false })),
+      processSegments: [0, 1].map(anchor => ({ anchor, reasoning: '', text: '说明' + anchor, truncated: false })),
+      contextCompaction: { running: true, marks: [
+        { tools: 1, segments: 1, completed: true }, { tools: 1, segments: 2, completed: true }, { tools: 2, segments: 2 }
+      ] }
+    });
+    expect(parts.map(p => p.text)).toEqual(['甲', '补充一', '乙', '补充二', '丙']);
+    expect(parts[2]).toMatchObject({ reasoning: '二', activities: [{ sequence: 2 }], segments: [{ anchor: 1 }],
+      compactions: [{ tools: 0, segments: 1, completed: true }] });
+    expect(parts[4]).toMatchObject({ reasoning: '三', activities: [], segments: [], compactions: [{ tools: 0, segments: 0 }] });
+  });
+  it('快照不完整或位置回退时不会重复输出，旧历史仍保留正文分界', () => {
+    const initial = { requestId: 's', userText: '补充', state: 'RECEIVED', replyOffset: 2 };
+    const position = { tools: 0, segments: 0, compactions: 0, reasoningOffset: 20 };
+    const parts = splitReply('原答后答', [{ ...initial, processPosition: position },
+      { ...initial, requestId: 't', replyOffset: -1, processPosition: { ...position, reasoningOffset: 0 } }], { reasoning: '想' });
+    expect(parts.filter(p => p.role === 'assistant').map(p => p.text)).toEqual(['原答', '', '后答']);
+    expect(parts.flatMap(p => p.role === 'assistant' ? [p.reasoning] : [])).toEqual(['想', '', '']);
+    expect(splitReply('原答后答', [initial], { reasoning: '想' })[2]).toMatchObject({ text: '后答', reasoning: '想' });
+  });
 });

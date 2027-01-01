@@ -1480,6 +1480,7 @@ public class AiService {
         String stopReason = null;
         List<ToolActivity> activities = new ArrayList<>(call.lease().handle().toolActivities());
         List<com.drillnotebook.app.model.ProcessSegment> segments = call.lease().handle().processSegments();
+        if (!segments.isEmpty()) emitProcess(call, segments, prefix.toString(), prefixReasoning.toString());
         var execution=SessionExecution.CURRENT.get();
         var steering=execution==null?null:execution.steering;
         List<SessionExecution.Supplement> supplements=List.of();
@@ -1528,6 +1529,14 @@ public class AiService {
             var invoked = new java.util.concurrent.atomic.AtomicBoolean();
             final var sending=supplements;
             var acknowledged=new java.util.concurrent.atomic.AtomicBoolean();
+            // 第一条新增量下发前记录边界，非流式响应在收到完整结果后走同一路径。
+            Runnable acknowledge = () -> {
+                if (steering == null || sending.isEmpty() || !acknowledged.compareAndSet(false, true)) return;
+                var handle = call.lease().handle();
+                steering.received(sending, new ChatSupplement.Position(handle.toolActivities().size(),
+                        handle.processSegments().size(), handle.contextCompaction().settled().marks().size(),
+                        prefixReasoning.length()));
+            };
             var attemptText=new StringBuilder();var attemptReasoning=new StringBuilder();
             var responseTextTokens = new TokenEstimator.Counter();
             var responseReasoningTokens = new TokenEstimator.Counter();
@@ -1536,7 +1545,7 @@ public class AiService {
                 else if ("reasoning".equals(type)) responseReasoningTokens.append(text);
                 call.lease().handle().modelContextOutputTokens((long) responseTextTokens.tokens() + responseReasoningTokens.tokens());
                 if (call.lease().handle().recovery() != null) emitRecovery(call, null);
-                if(steering!=null&&!sending.isEmpty()&&acknowledged.compareAndSet(false,true))steering.received(sending);
+                acknowledge.run();
                 // 每次响应的增量都实时下发；以工具调用结束的响应稍后整体移入过程步骤。
                 if("text".equals(type))attemptText.append(text);else if("reasoning".equals(type))attemptReasoning.append(text);
                 var listener=call.listener();
@@ -1627,7 +1636,7 @@ public class AiService {
                             call.dispatch().planId()));
                     recordRequestContext(attempt.get(), prepared.body(), call, "CHAT", toolsByName.keySet());
                 });
-                if(steering!=null&&!sending.isEmpty()&&(result.terminalObserved()||!result.text().isBlank()||!result.toolCalls().isEmpty())&&acknowledged.compareAndSet(false,true))steering.received(sending);
+                if (result.terminalObserved() || !result.text().isBlank() || !result.toolCalls().isEmpty()) acknowledge.run();
                 supplements=List.of();
             } catch (RuntimeException error) {
                 AiUpstreamException upstreamError = error instanceof AiUpstreamException failure ? failure : null;
@@ -1724,6 +1733,8 @@ public class AiService {
                 var next=steering==null||stopReason!=null||"length".equals(result.finishReason())?List.<SessionExecution.Supplement>of():steering.take(true,prefix.length()+result.text().length());
                 if(!next.isEmpty()){
                     prefix.append(result.text());prefixReasoning.append(result.reasoning()==null?"":result.reasoning());
+                    // 关闭流式输出时，上一段尚未下发。先交付完整前缀，再等待模型接收插话。
+                    if (!call.stream()) emitProcess(call, segments, prefix.toString(), prefixReasoning.toString());
                     var previousAnswer=new LinkedHashMap<String,Object>();
                     previousAnswer.put("role","assistant");previousAnswer.put("content",result.text().isBlank()?"[已完成当前步骤]":result.text());
                     if(!result.thinkingBlocks().isEmpty())previousAnswer.put("anthropic_thinking",result.thinkingBlocks());

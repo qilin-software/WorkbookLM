@@ -13,6 +13,21 @@ import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 
 /** Reuses the real SQLite/cipher/scheduler fixture; no in-memory queue implementation in the tests. */
 class ChatQueueServiceTest extends SessionDispatchServiceTest {
+    @Test void queuedItemsReserveSpaceForAcceptanceWithoutInflatingStoredBytes() {
+        var pending = new ChatPendingRepository(jdbc, new ImmediateTransaction(jdbc.getDataSource()));
+        var value = wiring.cipher().encrypt("补充", "");
+        int bytes = value.cipher().length() + value.meta().length();
+        var max = wiring.cipher().withSupplementPosition(value, new ChatSupplement.Position(
+                Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE));
+        int extra = max.meta().length() - value.meta().length();
+        jdbc.update("UPDATE ai_chat_storage SET history_limit_bytes = ? WHERE id = 1", 2 * bytes + extra);
+        pending.accept(UuidV7.generate(System.currentTimeMillis()), source, "first", value, null);
+        assertEquals(bytes, pending.storedBytes());
+        assertThrows(ChatTurnRejectException.class, () ->
+                pending.accept(UuidV7.generate(System.currentTimeMillis()), source, "second", value, null));
+        assertEquals(bytes, pending.storedBytes());
+    }
+
     @Test void queuedPageSnapshotSurvivesRestartAndEditingAndRemainsEncrypted() throws Exception {
         dispatch.pauseQueue(source,true);
         var body=new LinkedHashMap<>(human(source,"看这页"));

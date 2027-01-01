@@ -28,7 +28,11 @@
 .chat-queue-steering > span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chat-queue-steering small { flex: 0 0 auto; }
 .chat-queue-undo, .chat-queue-error { padding: 3px 10px; margin: 2px 0; color: var(--color-text-3); }
-.chat-supplement { margin: 12px 0 12px auto; width: fit-content; max-width: 94%; padding: 8px 12px; border-radius: 10px; background: var(--color-fill-2); color: var(--color-text-1); }
-.chat-supplement > small { color: var(--color-text-3); font-size: 11px; }
+.chat-supplement { margin: 16px 0 16px auto; box-sizing: border-box; width: fit-content; max-width: 86%; padding: 9px 13px; border-radius: 12px 12px 4px 12px; background: var(--hover-bg); color: var(--text); overflow-wrap: anywhere; }
+.chat-supplement > small { display: block; color: var(--muted); font-size: 11px; line-height: 1.5; }
+.chat-supplement > small:first-child { margin-bottom: 4px; }
+.chat-supplement > small:last-child { margin-top: 4px; }
+.chat-message .chat-supplement > .markdown-content > :first-child { margin-top: 0; }
+.chat-message .chat-supplement > .markdown-content > :last-child { margin-bottom: 0; }
 .ai-drawer-compose.has-queue { border-top-left-radius: 0; border-top-right-radius: 0; }
 .ai-compose-steer { font-size: 12px !important; padding: 0 9px !important; }

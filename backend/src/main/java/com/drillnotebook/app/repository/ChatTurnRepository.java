@@ -253,8 +253,19 @@ public class ChatTurnRepository {
             statement.setLong(1, original.id() - 1); statement.setLong(2, original.id() - 1);
             statement.setLong(3, original.sessionId()); statement.executeUpdate();
         }
-        try (var statement = connection.prepareStatement("UPDATE ai_chat_pending SET parent_request_id = ? WHERE parent_request_id = ?")) {
-            statement.setString(1, draft.requestId()); statement.setString(2, original.requestId()); statement.executeUpdate();
+        // 原地重试沿用工具与步骤，正文、最终思考和压缩记录从头生成。旧偏移不能切入新回答。
+        try (var statement = connection.prepareStatement("""
+                WITH moved AS (
+                    SELECT request_id, CASE WHEN state = 'RECEIVED' AND json_valid(payload_meta)
+                        THEN json_replace(payload_meta, '$.processPosition.reasoningOffset', 0, '$.processPosition.compactions', 0)
+                        ELSE payload_meta END AS meta
+                    FROM ai_chat_pending WHERE parent_request_id = ?
+                )
+                UPDATE ai_chat_pending AS p SET parent_request_id = ?, reply_offset = 0, payload_meta = moved.meta,
+                    payload_bytes = length(CAST(p.payload_cipher AS BLOB)) + length(CAST(moved.meta AS BLOB))
+                FROM moved WHERE p.request_id = moved.request_id
+                """)) {
+            statement.setString(1, original.requestId()); statement.setString(2, draft.requestId()); statement.executeUpdate();
         }
         try (var statement = connection.prepareStatement("""
                 INSERT INTO ai_chat_retry_receipt(request_id, turn_id, retry_of, replacement_request_id, replaced_at)

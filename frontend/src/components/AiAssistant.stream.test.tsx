@@ -316,6 +316,153 @@ describe('AiAssistant 流式会话状态', () => {
     expect(apiPost.mock.calls.some((call) => String(call[0]).endsWith('/cancel'))).toBe(false);
   });
 
+  it('插话确认后思考、说明、工具和状态接在气泡下，原步骤展开和阅读位置不变', async () => {
+    const supplement = { requestId: 'extra', userText: '软件工程的40道判断题', state: 'RECEIVED', replyOffset: 0,
+      processPosition: { tools: 1, segments: 1, compactions: 0, reasoningOffset: 0 } };
+    const base = apiGet.getMockImplementation()!;
+    apiGet.mockImplementation((url: string) => url.endsWith('/queue') ? Promise.resolve({
+      sessionId: 10, items: [], steering: [{ ...supplement, state: 'SENDING' }]
+    }) : base(url));
+    renderAssistant();
+    await send('帮我整理题库');
+    await screen.findByText('等待模型接收');
+    const requestId = turnRequestId();
+    const first = { anchor: 0, reasoning: '查看原题', text: '先记录范围', truncated: false };
+    const second = { anchor: 1, reasoning: '只选判断题', text: '核对题量', truncated: false };
+    const viewport = mockChatViewport();
+    act(() => {
+      streamCallbacks!.onProcess!({ requestId, segments: [first], reply: '', reasoning: '' });
+      streamCallbacks!.onToolActivity!({ requestId, toolActivities: [activity], phase: 'answer' });
+      streamCallbacks!.onMetadata!({ requestId, supplements: [{ ...supplement, state: 'SENDING' }] });
+    });
+    expect(screen.queryByText('插话 · 已接收')).toBeNull();
+    const row = screen.getByRole('button', { name: /新增记忆 已新增 1 条/ });
+    viewport.scrollTo(1200);
+    viewport.scrollTo(640);
+    fireEvent.click(row);
+    viewport.grow(200);
+    act(() => streamCallbacks!.onMetadata!({ requestId, supplements: [supplement] }));
+    expect(screen.queryByText('等待模型接收')).toBeNull();
+    const bubble = screen.getByText(supplement.userText);
+    expect(follows(row, bubble)).toBe(true);
+    expect(follows(bubble, screen.getByText('正在等待模型响应…'))).toBe(true);
+    act(() => streamCallbacks!.onReasoning(second.reasoning));
+    const thought = document.querySelector('.ai-step-body.is-live');
+    expect(thought).toHaveTextContent(second.reasoning);
+    expect(follows(bubble, thought)).toBe(true);
+    expect(follows(thought, screen.getByText('正在思考…'))).toBe(true);
+    act(() => streamCallbacks!.onProcess!({ requestId, segments: [first, second], reply: '', reasoning: '' }));
+    expect(screen.getAllByText(second.reasoning)).toHaveLength(1);
+    expect(follows(bubble, screen.getByText(second.text))).toBe(true);
+    expect(follows(screen.getByText(second.text), screen.getByText('正在调用工具…'))).toBe(true);
+    const later: ToolActivity = { ...activity, sequence: 2, toolName: 'read_question_bank', outcome: 'OK' };
+    act(() => streamCallbacks!.onToolActivity!({ requestId, phase: 'tools',
+      toolActivities: [activity, { ...later, state: 'RUNNING', elapsedMs: null }] }));
+    expect(follows(screen.getByText(second.text), screen.getByText('读取题库'))).toBe(true);
+    expect(follows(screen.getByText('读取题库'), screen.getByText('正在读取题库…'))).toBe(true);
+    act(() => streamCallbacks!.onToolActivity!({ requestId, phase: 'answer', toolActivities: [activity, later] }));
+    expect(screen.getByText('正在等待模型响应…')).toBeVisible();
+    expect(screen.getByRole('button', { name: /新增记忆 已新增 1 条/ })).toBe(row);
+    expect(row).toHaveAttribute('aria-expanded', 'true');
+    viewport.nextFrame();
+    expect(viewport.element.scrollTop).toBe(640);
+    expect(document.querySelectorAll('.ai-step-status')).toHaveLength(1);
+    act(() => streamCallbacks!.onDone({ requestId, reply: '完成整理', reasoning: '', status: 'COMPLETED',
+      supplements: [supplement], processSegments: [first, second], toolActivities: [activity, later] }));
+    expect(row).toBeVisible();
+    expect(follows(bubble, document.querySelectorAll('.ai-tool-heading')[1])).toBe(true);
+    expect(follows(document.querySelectorAll('.ai-tool-heading')[1], screen.getByText('完成整理'))).toBe(true);
+    expect(document.querySelectorAll('.ai-step-status')).toHaveLength(0);
+  });
+
+  it('连续插话按原顺序保留，旧回答不遮挡新思考，定稿和重新读取历史时只显示一轮', async () => {
+    const view = renderAssistant();
+    await send('出几道题');
+    await waitFor(() => expect(streamCallbacks).toBeTruthy());
+    const requestId = turnRequestId();
+    const first = { requestId: 'extra-1', userText: '改成判断题', state: 'RECEIVED', replyOffset: 2,
+      processPosition: { tools: 0, segments: 0, compactions: 0, reasoningOffset: 3 } };
+    const supplements = [first, { ...first, requestId: 'extra-2', userText: '参考附件', attachments: ['课件.md'] },
+      { ...first, requestId: 'extra-3', state: 'UNKNOWN', userText: '交付未知' }];
+    act(() => {
+      streamCallbacks!.onReasoning('想📝');
+      streamCallbacks!.onText('原答');
+    });
+    const oldAnswer = screen.getByText('原答');
+    expect(document.querySelector('.chat-stream-cursor')).toBeInTheDocument();
+    act(() => {
+      streamCallbacks!.onMetadata!({ requestId, supplements });
+      streamCallbacks!.onReasoning('改题型');
+    });
+    expect(screen.getByText('原答')).toBe(oldAnswer);
+    expect(document.querySelector('.chat-stream-cursor')).toBeNull();
+    expect(document.querySelector('.ai-step-body.is-live')).toHaveTextContent('改题型');
+    expect(follows(screen.getByText('参考附件'), screen.getByText('正在思考…'))).toBe(true);
+    act(() => streamCallbacks!.onText('新答'));
+    expect(follows(screen.getByText('新答'), document.querySelector('.chat-stream-cursor'))).toBe(true);
+    const checkOrder = () => {
+      const order = ['想📝', '原答', '改成判断题', '参考附件', '课件.md', '改题型', '新答'].map(t => screen.getByText(t));
+      for (let i = 1; i < order.length; i++) expect(follows(order[i - 1], order[i])).toBe(true);
+      expect(screen.queryByText('交付未知')).toBeNull();
+      expect(document.querySelectorAll('.chat-message.assistant')).toHaveLength(1);
+      expect(document.querySelectorAll('.chat-message-actions')).toHaveLength(1);
+      expect(document.querySelectorAll('.chat-supplement')).toHaveLength(2);
+    };
+    checkOrder();
+    serverMessages = [{ id: 1, role: 'user', content: '出几道题', requestId },
+      { id: 2, role: 'assistant', content: '原答新答', reasoning: '想📝改题型', supplements, requestId, turnStatus: 'COMPLETED' }];
+    act(() => streamCallbacks!.onDone({ requestId, reply: '原答新答', reasoning: '想📝改题型', status: 'COMPLETED', supplements }));
+    checkOrder();
+    expect(document.querySelector('.chat-stream-cursor')).toBeNull();
+    view.unmount();
+    renderAssistant();
+    await screen.findByText('新答');
+    checkOrder();
+    expect(streamChatMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('重新生成沿用原插话和工具，新正文和新思考从插话后开始', async () => {
+    const requestId = 'prior';
+    serverMessages = [{ id: 1, role: 'user', content: '整理', requestId },
+      { id: 2, role: 'assistant', content: '原回复', reasoning: '原思考', requestId, turnStatus: 'COMPLETED',
+        toolActivities: [activity], supplements: [{ requestId: 'extra', userText: '仅判断题', state: 'RECEIVED', replyOffset: 3,
+          processPosition: { tools: 1, segments: 0, compactions: 0, reasoningOffset: 3 } }] }];
+    const base = apiGet.getMockImplementation()!;
+    apiGet.mockImplementation((url: string) => url === '/api/ai/turns/prior/input'
+      ? Promise.resolve({ requestId, sessionId: 10, input: { userText: '整理' } }) : base(url));
+    renderAssistant();
+    fireEvent.click(await screen.findByRole('button', { name: '重新生成' }));
+    await waitFor(() => expect(streamCallbacks).toBeTruthy());
+    act(() => streamCallbacks!.onReasoning('新的思考'));
+    const extra = screen.getByText('仅判断题');
+    expect(follows(document.querySelector('.ai-tool-row'), extra)).toBe(true);
+    expect(follows(extra, screen.getByText('新的思考'))).toBe(true);
+    act(() => streamCallbacks!.onText('完整的新回复'));
+    expect(follows(extra, screen.getByText('完整的新回复'))).toBe(true);
+    expect(screen.queryByText('原回复')).toBeNull();
+    expect(document.querySelectorAll('.chat-message.assistant')).toHaveLength(1);
+  });
+
+  it('断流后查到的终态同时恢复插话、过程和回复，避免重发', async () => {
+    renderAssistant();
+    await send('原问题');
+    await waitFor(() => expect(streamCallbacks).toBeTruthy());
+    const requestId = turnRequestId();
+    const base = apiGet.getMockImplementation()!;
+    apiGet.mockImplementation((url: string) => url === `/api/ai/turns/${requestId}` ? Promise.resolve({
+      requestId, status: 'ABORTED', reply: '部分回答', reasoning: '', active: false,
+      supplements: [{ requestId: 'extra', state: 'RECEIVED', userText: '补充条件', replyOffset: 0,
+        processPosition: { tools: 0, segments: 0, compactions: 0, reasoningOffset: 0 } }],
+      processSegments: [{ anchor: 0, reasoning: '按补充条件查找', text: '', truncated: false }]
+    }) : base(url));
+    act(() => streamCallbacks!.onNoDone!({ requestId, partial: true }));
+    const extra = await screen.findByText('补充条件');
+    expect(follows(extra, screen.getByText('按补充条件查找'))).toBe(true);
+    expect(follows(screen.getByText('按补充条件查找'), screen.getByText('部分回答'))).toBe(true);
+    expect(document.querySelector('.ai-step-status, .chat-stream-cursor')).toBeNull();
+    expect(streamChatMock).toHaveBeenCalledTimes(1);
+  });
+
   it('入队响应延迟时只清已提交草稿，随后输入的文字保留', async () => {
     let acknowledge!: (value: unknown) => void;
     apiPost.mockImplementation((path: string) => path.endsWith('/queue') ? new Promise((resolve) => { acknowledge = resolve; }) : Promise.resolve({}));

@@ -233,7 +233,7 @@ class MaterialToolChatPathTest {
                 return List.of(new SessionExecution.Supplement(supplementId,Map.of("protocolVersion",2,"sessionId",session,"requestId",supplementId,"input",Map.of("userText","再看这页"),"pageSnapshot",snapshot("插话正文")),offset));
             }
             public void sending(List<SessionExecution.Supplement> batch) { }
-            public void received(List<SessionExecution.Supplement> batch) { }
+            public void received(List<SessionExecution.Supplement> batch,ChatSupplement.Position position) { }
         };
         SessionExecution.CURRENT.set(execution);
         assertEquals("COMPLETED",ai.chat(body("主消息正文")).get("status"));

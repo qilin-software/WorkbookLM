@@ -1,4 +1,4 @@
-import { useEffect, useRef, type MouseEvent } from 'react';
+import { useEffect, useMemo, useRef, type MouseEvent } from 'react';
 import DOMPurify from 'dompurify';
 import MarkdownIt from 'markdown-it';
 import { renderToString } from 'katex';
@@ -102,7 +102,8 @@ export interface MarkdownContentProps {
 export function MarkdownContent({ value = '', className = '', inline = false, onSessionLink, onMaterialLink }: MarkdownContentProps): JSX.Element {
   const rootRef = useRef<HTMLDivElement>(null);
   const theme = useUiStore((state) => state.theme);
-  const html = renderMarkdownHtml(value);
+  // 流式增量只需重排正在变化的正文，保留前面已渲染的公式、图表和选区。
+  const html = useMemo(() => ({ __html: renderMarkdownHtml(value) }), [value]);
 
   useEffect(() => {
     if (!rootRef.current) return undefined;
@@ -133,5 +134,5 @@ export function MarkdownContent({ value = '', className = '', inline = false, on
   };
 
   return <div ref={rootRef} className={`markdown-content ${inline ? 'markdown-content-inline' : ''} ${className}`.trim()}
-    onClick={onLinkClick} onAuxClick={onLinkClick} dangerouslySetInnerHTML={{ __html: html }} />;
+    onClick={onLinkClick} onAuxClick={onLinkClick} dangerouslySetInnerHTML={html} />;
 }

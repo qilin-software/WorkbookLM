@@ -14,7 +14,7 @@ final class SessionExecution {
     interface Steering {
         List<Supplement> take(boolean finishing,int offset);
         void sending(List<Supplement> batch);
-        void received(List<Supplement> batch);
+        void received(List<Supplement> batch, ChatSupplement.Position position);
     }
     Steering steering;
     /** 由会话工具派发而来的任务：不提供删除工具，删除只能出自用户直接提出的消息。 */
