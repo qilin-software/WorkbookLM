@@ -45,11 +45,18 @@ export function AdvancedQuestionSelector({ questions, selectedIds, onChange, fil
     selectors: putScoped(readPageSlice('practice').selectors, filterScope, { search, types, chapters, tags })
   } : {});
   const filtered = useMemo(() => filterQuestions(questions, { search, types, chapters, tags }), [chapters, questions, search, tags, types]);
-  const selectedQuestions = selectedIds.map((id) => questions.find((question) => question.id === id)).filter((question): question is Question => Boolean(question));
+  const byId = useMemo(() => new Map(questions.map((question) => [question.id, question])), [questions]);
+  const selected = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const selectedQuestions = selectedIds.map((id) => byId.get(id)).filter((question): question is Question => Boolean(question));
+  const allFilteredSelected = filtered.length > 0 && filtered.every((question) => selected.has(question.id));
 
-  const selectFiltered = (): void => {
-    const filteredIds = filtered.map((question) => question.id);
-    onChange([...selectedIds.filter((id) => !filteredIds.includes(id)), ...filteredIds]);
+  const toggleFiltered = (): void => {
+    const next = new Set(selectedIds);
+    for (const { id } of filtered) {
+      if (allFilteredSelected) next.delete(id);
+      else next.add(id);
+    }
+    onChange([...next]);
   };
 
   return <div className="advanced-selector">
@@ -63,8 +70,9 @@ export function AdvancedQuestionSelector({ questions, selectedIds, onChange, fil
     </div>
     <div className="selection-toolbar">
       <Space wrap>
-        <Button size="small" onClick={selectFiltered}>全选筛选结果（{filtered.length}）</Button>
-        <Button size="small" onClick={() => onChange(selectedIds.filter((id) => !filtered.some((question) => question.id === id)))}>取消筛选结果</Button>
+        <Button size="small" onClick={toggleFiltered} disabled={!filtered.length} title="只更改当前筛选结果，保留其他已选题目">
+          {allFilteredSelected ? '取消全选' : '全选'}（{filtered.length}）
+        </Button>
         <Button size="small" icon={<Shuffle size={14} />} disabled={selectedIds.length < 2} onClick={() => onChange(shuffleIds(selectedIds))}>随机重排</Button>
         <Button size="small" icon={<ListRestart size={14} />} onClick={() => onChange(questions.map((question) => question.id))}>恢复题库顺序</Button>
       </Space>
@@ -72,8 +80,8 @@ export function AdvancedQuestionSelector({ questions, selectedIds, onChange, fil
     </div>
     <div className="advanced-selector-grid">
       <div className="selector-list">
-        {filtered.length ? filtered.map((question) => <label className={`selector-question ${selectedIds.includes(question.id) ? 'selected' : ''}`} key={question.id}>
-          <Checkbox checked={selectedIds.includes(question.id)} onChange={(checked) => onChange(checked ? [...selectedIds, question.id] : selectedIds.filter((id) => id !== question.id))} />
+        {filtered.length ? filtered.map((question) => <label className={`selector-question ${selected.has(question.id) ? 'selected' : ''}`} key={question.id}>
+          <Checkbox checked={selected.has(question.id)} onChange={(checked) => onChange(checked ? [...selectedIds, question.id] : selectedIds.filter((id) => id !== question.id))} />
           <span><span className="selector-question-title" title={markdownToPlainText(question.stem)}>
             {question.title && `${question.title} · `}<MarkdownContent inline value={question.stem} />
           </span><span className="selector-question-meta">{questionTypeLabel(question.type)} · {question.chapter || '未分类'} {(question.tags ?? []).map((tag) => <Tag size="small" key={tag}>{tag}</Tag>)}</span></span>

@@ -3,12 +3,13 @@ import { Button, Modal, Space, Typography } from '@arco-design/web-react';
 
 export interface QuestionNumberJumpDialogProps {
   visible: boolean;
+  unit?: '题号' | '序号';
   maxQuestionNumber: number;
   onJump: (index: number) => void;
   onClose: () => void;
 }
 
-export function QuestionNumberJumpDialog({ visible, maxQuestionNumber, onJump, onClose }: QuestionNumberJumpDialogProps): JSX.Element {
+export function QuestionNumberJumpDialog({ visible, unit = '题号', maxQuestionNumber, onJump, onClose }: QuestionNumberJumpDialogProps): JSX.Element {
   const inputRef = useRef<HTMLInputElement>(null);
   const [questionNumber, setQuestionNumber] = useState('');
   const [error, setError] = useState('');
@@ -23,7 +24,7 @@ export function QuestionNumberJumpDialog({ visible, maxQuestionNumber, onJump, o
   const jump = (): void => {
     const parsedNumber = Number(questionNumber);
     if (!questionNumber.trim() || !Number.isInteger(parsedNumber) || parsedNumber < 1 || parsedNumber > maxQuestionNumber) {
-      setError(`请输入 1 到 ${maxQuestionNumber} 之间的题号`);
+      setError(`请输入 1 到 ${maxQuestionNumber} 之间的${unit}`);
       return;
     }
     onJump(parsedNumber - 1);
@@ -33,7 +34,7 @@ export function QuestionNumberJumpDialog({ visible, maxQuestionNumber, onJump, o
   return (
     <Modal
       visible={visible}
-      title="跳转到题号"
+      title={`跳转到${unit}`}
       onCancel={onClose}
       footer={null}
       autoFocus={false}
@@ -42,10 +43,10 @@ export function QuestionNumberJumpDialog({ visible, maxQuestionNumber, onJump, o
       style={{ width: 360 }}
     >
       <Space direction="vertical" style={{ width: '100%' }}>
-        <Typography.Text type="secondary">输入当前题号跳转（1–{maxQuestionNumber}）</Typography.Text>
+        <Typography.Text type="secondary">输入当前{unit}跳转（1–{maxQuestionNumber}）</Typography.Text>
         <input
           ref={inputRef}
-          aria-label="题号"
+          aria-label={unit}
           type="number"
           className="arco-input arco-input-size-default question-jump-dialog__input"
           value={questionNumber}

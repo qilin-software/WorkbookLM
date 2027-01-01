@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Empty, Input, Message, Modal, Select, Space, Spin, Tag, Typography } from '@arco-design/web-react';
-import { ArrowLeft, CalendarPlus, Check, CheckCircle2, ChevronLeft, ChevronRight, FilePlus2, Play, RotateCcw, Sparkles, X } from 'lucide-react';
+import { CalendarPlus, Check, CheckCircle2, ChevronLeft, ChevronRight, FilePlus2, Play, Sparkles, X } from 'lucide-react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ApiError, get, post, put } from '../lib/api';
 import { friendlyMessage } from '../lib/errors';
@@ -12,6 +12,7 @@ import { MarkdownContent } from '../components/markdown/MarkdownRenderer';
 import { questionsToMarkdown } from '../lib/aiContext';
 import { useRegisterPageContext } from '../hooks/useRegisterPageContext';
 import { AdvancedQuestionSelector } from '../components/AdvancedQuestionSelector';
+import { PracticePalette, PracticeSessionHeader, PracticeSettingsHeader } from '../components/PracticeControls';
 import { QuestionNumberJumpDialog } from '../components/QuestionNumberJumpDialog';
 import { displayAnswer, questionTypeColor, questionTypeLabel } from '../lib/quiz';
 import { AddToPlanModal } from '../components/AddToPlanModal';
@@ -101,7 +102,7 @@ function QuizWorkspace({ contextActive }: { contextActive: boolean }): JSX.Eleme
   }, [shortcutConfig]);
   const banksQuery = useQuery({ queryKey: ['banks'], queryFn: () => get<Bank[]>('/api/banks') });
   const initialBank = Number(searchParams.get('bankId')) || undefined;
-  const { planItemId, planDate } = planScopeFromSearch(searchParams);
+  const { planItemId, planGroupId, planDate } = planScopeFromSearch(searchParams);
   const questionIds = useMemo(() => searchParams.get('questionIds')?.split(',').map(Number).filter(Boolean), [searchParams]);
   /** 题库页携带已选题目跳转：展示选题器供继续调整，开始练习用调整后的清单 */
   const fromBank = searchParams.get('from') === 'bank';
@@ -110,12 +111,13 @@ function QuizWorkspace({ contextActive }: { contextActive: boolean }): JSX.Eleme
   /** From calendar memory-curve queue: right/wrong drives SRS with forceAdvance. */
   const fromQueue = searchParams.get('fromQueue') === '1' || dayQueueMode;
   /** 日历/计划深链（今日队列「去学习」、计划组「去学习」）带来的 id 是排程而非用户勾选，不写入练习记忆。 */
-  const fromPlanDeepLink = planItemId !== undefined || planDate !== undefined;
   const scheduleIdFromQuery = Number(searchParams.get('scheduleId')) || undefined;
+  const scheduled = autoStart || fromQueue || planItemId !== undefined || planGroupId !== undefined
+    || planDate !== undefined || scheduleIdFromQuery !== undefined;
   /** Single-resource deep link → CompletePlanButton can target that resource. */
   const planResourceId = questionIds?.length === 1 ? questionIds[0] : undefined;
   // 从题库手动选题也能独立续答。错题、日历和今日队列仍按各自的任务清单进入。
-  const allowProgressPersistence = !autoStart && !fromQueue && !fromPlanDeepLink
+  const allowProgressPersistence = !scheduled
     && (!questionIds?.length || (fromBank && initialBank !== undefined));
   const [initialProgress] = useState(() => allowProgressPersistence
     ? loadQuizProgress({ bankId: initialBank, questionIds }) : null);
@@ -159,10 +161,11 @@ function QuizWorkspace({ contextActive }: { contextActive: boolean }): JSX.Eleme
   }>({});
   const recommendShownRef = useRef(false);
   const autoStartedRef = useRef(false);
-  // 会话内记忆曲线：答错题延迟重现
+  // 开始后沿用这次练习的配置，续答和重新开始不读取其他练习改过的偏好。
+  const [curveConfig, setCurveConfig] = useState(() => initialProgress?.curveConfig ?? readSessionCurveConfig('quiz'));
+  const curveLoops = scheduled || !curveConfig.enabled ? 1 : curveConfig.loops;
   const [curveQueue, setCurveQueue] = useState<CurveEntry[]>(initialProgress?.curveQueue ?? []);
   const [curveStates, setCurveStates] = useState<Record<number, CurveItemState>>(initialProgress?.curveStates ?? {});
-  const curveConfigRef = useRef(initialProgress?.curveConfig ?? readSessionCurveConfig());
 
   useEffect(() => {
     mounted.current = true;
@@ -200,9 +203,9 @@ function QuizWorkspace({ contextActive }: { contextActive: boolean }): JSX.Eleme
     return {
       bankId: session.questions[0].bankId,
       selectedQuestionIds: session.questions.map(item => item.id),
-      session, curveQueue, curveStates, curveConfig: curveConfigRef.current, index, answerStates
+      session, curveQueue, curveStates, curveConfig, index, answerStates
     };
-  }, [allowProgressPersistence, answerStates, curveQueue, curveStates, index, session]);
+  }, [allowProgressPersistence, answerStates, curveConfig, curveQueue, curveStates, index, session]);
 
   useEffect(() => {
     if (!progress) return;
@@ -346,10 +349,9 @@ function QuizWorkspace({ contextActive }: { contextActive: boolean }): JSX.Eleme
       Message.warning('请先选择题库');
       return;
     }
-    // 从本轮原始题目取顺序，排除答错后追加的重现题。
+    // 后端只接收原始题目，所有轮次和重现都由前端队列展开。
     const replacing = allowProgressPersistence ? session : undefined;
     const plannedIds = replacing?.questions.map(item => item.id)
-
       ?? (questionIds?.length && !fromBank ? questionIds : selectedQuestionIds);
     if (!plannedIds.length) { Message.warning('请至少选择一道题'); return; }
     setStarting(true);
@@ -365,9 +367,7 @@ function QuizWorkspace({ contextActive }: { contextActive: boolean }): JSX.Eleme
       replacedSessionId.current = replacing?.sessionId;
       setSession(newSession);
       pendingResume.current = undefined;
-      // 刷题保持原行为：单轮 + 错题延迟重现；多轮循环与组末复习仅用于背诵模式
-      curveConfigRef.current = { ...readSessionCurveConfig(), loops: 1, strategy: 'gap', nextRoundOrder: 'original' };
-      setCurveQueue(buildCurveQueue(newSession.questions.map((item) => item.id)));
+      setCurveQueue(buildCurveQueue(newSession.questions.map((item) => item.id), curveLoops));
       setCurveStates({});
       setIndex(0);
       setDrafts({});
@@ -400,6 +400,7 @@ function QuizWorkspace({ contextActive }: { contextActive: boolean }): JSX.Eleme
     saveWarningShown.current = false;
     setLeaveVisible(false);
     setSession(undefined);
+    setCurveConfig(readSessionCurveConfig('quiz'));
     setDrafts({});
     setMasterPassword('');
     setAnswerStates({});
@@ -470,10 +471,8 @@ function QuizWorkspace({ contextActive }: { contextActive: boolean }): JSX.Eleme
         throw error;
       });
       pendingResume.current = undefined;
-      // 会话内记忆曲线：答错延迟重现；新重现条目使用独立 entryId，不清除当前槽位的错题记录与红色标记。
-      const curve = submission.isCorrect != null || question.type === 'essay'
-        ? applyCurveAnswer(curveQueue, index, submission.isCorrect ?? true, curveStates, curveConfigRef.current)
-        : { entries: curveQueue, states: curveStates };
+      const curve = applyCurveAnswer(curveQueue, index, submission.isCorrect, curveStates, curveConfig,
+        id => Boolean(answerStates[id] || drafts[id]));
       const answered = { ...answerStates, [entryId]: { selected, textAnswer, result: submission } };
       const remaining = { ...drafts };
       delete remaining[entryId];
@@ -488,11 +487,13 @@ function QuizWorkspace({ contextActive }: { contextActive: boolean }): JSX.Eleme
           bankId: session.questions[0].bankId,
           selectedQuestionIds: session.questions.map(item => item.id),
           session, index, answerStates: answered, curveQueue: curve.entries,
-          curveStates: curve.states, curveConfig: curveConfigRef.current
+          curveStates: curve.states, curveConfig
         }, 'background'));
       }
-      // Right/wrong → mastery for memory curve when enrolled.
-      // fromQueue: forceAdvance + planDate so backend clears 提前/到期 after a pass.
+      // 每次提交都保留作答记录。和背诵一样，同一练习中只有首次判分或对错改变才同步跨天曲线。
+      const lastId = curveStates[question.id]?.lastRatedEntryId;
+      const lastRating = lastId ? answerStates[lastId]?.result.isCorrect : undefined;
+      if (submission.isCorrect != null && submission.isCorrect === lastRating) return;
       const viewDay = planDate || new Date().toISOString().slice(0, 10);
       void completeStudy({
         resourceType: 'question',
@@ -507,7 +508,7 @@ function QuizWorkspace({ contextActive }: { contextActive: boolean }): JSX.Eleme
         // Always send a view day for queue clears (today if missing).
         planDate: fromQueue ? viewDay : planDate,
         scheduleId: scheduleIdFromQuery,
-        forceAdvance: submission.isCorrect != null && (fromQueue || submission.isCorrect)
+        forceAdvance: submission.isCorrect != null && (fromQueue || submission.isCorrect || lastRating != null)
       })
         .then((syncResult) => {
           const next = syncResult.srs?.nextReview;
@@ -604,7 +605,7 @@ function QuizWorkspace({ contextActive }: { contextActive: boolean }): JSX.Eleme
   };
 
   const setupPlanQuestions = useMemo(() => {
-    if (questionIds?.length) {
+    if (questionIds?.length && !fromBank) {
       // Deep-link / 错题再练：questionsQuery 可能未按 bank 拉取，无题干时用占位标题仍可加入计划。
       const byId = new Map((questionsQuery.data ?? []).map((item) => [item.id, item]));
       return questionIds.map((id) => {
@@ -621,7 +622,7 @@ function QuizWorkspace({ contextActive }: { contextActive: boolean }): JSX.Eleme
     }
     const selected = new Set(selectedQuestionIds);
     return (questionsQuery.data ?? []).filter((item) => selected.has(item.id));
-  }, [bankId, questionIds, questionsQuery.data, selectedQuestionIds]);
+  }, [bankId, fromBank, questionIds, questionsQuery.data, selectedQuestionIds]);
 
   const bankName = banksQuery.data?.find(bank => bank.id === session?.questions[0]?.bankId)?.name ?? '刷题';
   const optionHints = !result && question
@@ -632,16 +633,11 @@ function QuizWorkspace({ contextActive }: { contextActive: boolean }): JSX.Eleme
 
   return <main className="page quiz-page">
     {dayQueueMode ? <DayQueueSessionBar /> : null}
-    {session ? <header className="quiz-session-heading">
-      <Button icon={<ArrowLeft size={16} />} disabled={submitting}
-        title={progress && remainingCount ? '返回选题，可选择是否保留本轮进度' : '返回选题'}
-        onClick={() => progress && remainingCount ? setLeaveVisible(true) : resetToSetup()}>返回</Button>
-      <h1 title={bankName}>{bankName}</h1>
+    {session ? <PracticeSessionHeader title={bankName} sessionKey={session.sessionId} disabled={submitting}
+      remaining={progress ? remainingCount : 0} leaveVisible={leaveVisible && contextActive} setLeaveVisible={setLeaveVisible}
+      onLeave={resetToSetup} onRestart={!autoStart || allowProgressPersistence ? () => void start() : undefined}>
       <CompletePlanButton planItemId={planItemId} resourceType={planResourceId ? 'question' : undefined} resourceId={planResourceId} />
-      {/* 每轮使用独立按钮，避免重开后回车提交时再次触发重开。 */}
-      {(!autoStart || allowProgressPersistence) && <Button key={session.sessionId} icon={<RotateCcw size={16} />} disabled={submitting}
-        title="按原题序从第 1 题重新开始，清除本轮进度和草稿，保留已提交的作答记录" onClick={() => void start()}>重新开始</Button>}
-    </header> : <div className="page-heading quiz-setup-heading">
+    </PracticeSessionHeader> : <div className="page-heading quiz-setup-heading">
       <h1>刷题</h1>
       <Space wrap>
         <CompletePlanButton planItemId={planItemId} resourceType={planResourceId ? 'question' : undefined} resourceId={planResourceId} />
@@ -652,7 +648,8 @@ function QuizWorkspace({ contextActive }: { contextActive: boolean }): JSX.Eleme
       </Space>
     </div>}
     {!session ? <section className="panel study-setup-panel">
-      <div className="panel-header"><h2>练习设置</h2></div>
+      <PracticeSettingsHeader scope="quiz" config={curveConfig} count={selectedQuestionIds.length}
+        scheduled={scheduled} disabled={starting} onSaved={setCurveConfig} />
       <div className="panel-body">
         <Space direction="vertical" style={{ width: '100%' }} size="large">
           <div><Text type="secondary">题库</Text><Select style={{ width: '100%', marginTop: 8 }} value={bankId} disabled={starting} onChange={(value) => {
@@ -662,25 +659,25 @@ function QuizWorkspace({ contextActive }: { contextActive: boolean }): JSX.Eleme
           }} placeholder="选择题库">
             {banksQuery.data?.map((bank) => <Select.Option key={bank.id} value={bank.id}>{bank.name}（{bank.questionCount ?? 0} 道题）</Select.Option>)}
           </Select></div>
-          {questionIds?.length ? <Tag color="green">{fromBank ? `已选题目：${questionIds.length} 题（可继续调整）` : `错题再练：${questionIds.length} 题`}</Tag> : null}
+          {questionIds?.length ? <Tag color="green">{fromBank ? `已选题目：${selectedQuestionIds.length} 题（可继续调整）` : `${scheduled ? '计划练习' : '错题再练'}：${questionIds.length} 题`}</Tag> : null}
           {questionsQuery.data?.length ? <AdvancedQuestionSelector filterScope="quiz" questions={questionsQuery.data} selectedIds={selectedQuestionIds} onChange={setSelectedQuestionIds} /> : null}
           {!banksQuery.isLoading && !banksQuery.data?.length && <Empty description="请先在题库页创建并导入题目" />}
         </Space>
       </div>
     </section> : question ? <div className="study-session-layout">
-      <aside className="panel question-palette"><div className="panel-header"><h2>答题卡</h2><Text type="secondary">已答 {curveQueue.length - remainingCount} / {curveQueue.length}</Text></div><div className="panel-body"><div className="palette-grid">{curveQueue.map((entry, itemIndex) => {
-        const entryState = answerStates[entry.entryId];
-        const statusClass = !entryState ? '' : entryState.result.isCorrect == null ? 'ungraded' : entryState.result.isCorrect ? 'answered' : 'wrong';
-        return <button type="button" key={entry.entryId} disabled={submitting} aria-current={itemIndex === index ? 'step' : undefined} title={entry.attempt > 0 ? `第 ${entry.attempt + 1} 遍重现` : undefined} className={`palette-item ${itemIndex === index ? 'current' : ''} ${statusClass} ${entry.attempt > 0 ? 'repeat' : ''}`} onClick={() => jump(itemIndex)}>{itemIndex + 1}</button>;
-      })}</div>
-        <div className="quiz-legend">
-          <span>当前</span><span className="correct">答对</span><span className="incorrect">答错</span>
-          <span className="ungraded">未判分</span><span className="repeat">重现题</span>
-        </div>
-      </div></aside>
+      <PracticePalette queue={curveQueue} loops={curveLoops} index={index} disabled={submitting}
+        jump={jump} completed={curveQueue.length - remainingCount} status={entry => {
+          const answer = answerStates[entry.entryId];
+          return !answer ? '' : answer.result.isCorrect == null ? 'ungraded' : answer.result.isCorrect ? 'answered' : 'wrong';
+        }} />
 
       <div className="quiz-layout"><div className="quiz-card">
-        <div className="quiz-progress"><span>第 {index + 1} / {curveQueue.length} 题</span>{currentEntry && currentEntry.attempt > 0 ? <Tag color="orange">第 {currentEntry.attempt + 1} 遍</Tag> : null}<Tag color={questionTypeColor(question.type)}>{questionTypeLabel(question.type)}</Tag></div>
+        <div className="quiz-progress">
+          <span>第 {index + 1} / {curveQueue.length} 题</span>
+          {curveLoops > 1 && <Tag color="blue">第 {currentEntry.round + 1} / {curveLoops} 轮</Tag>}
+          {currentEntry.attempt > 0 && <Tag color="orange">第 {currentEntry.attempt + 1} 遍</Tag>}
+          <Tag color={questionTypeColor(question.type)}>{questionTypeLabel(question.type)}</Tag>
+        </div>
         <div className="quiz-progress-track" aria-hidden="true"><div className="quiz-progress-fill" style={{ width: `${((index + 1) / Math.max(curveQueue.length, 1)) * 100}%` }} /></div>
         {question.title && <h2 className="question-title">{question.title}</h2>}
         <div className="quiz-stem"><MarkdownContent value={question.stem} /></div>
@@ -732,16 +729,6 @@ function QuizWorkspace({ contextActive }: { contextActive: boolean }): JSX.Eleme
         <Button type="text" className="quiz-nav-btn" disabled={submitting || (index >= curveQueue.length - 1 && !result)} onClick={next}>{index === curveQueue.length - 1 ? '完成' : '下一题'}<ChevronRight size={16} /></Button>
       </div>
     </div></div> : <Empty description="题库中没有可练习的题目" />}
-    <Modal visible={leaveVisible && contextActive} title="要保留本轮进度吗？" autoFocus={false}
-      style={{ width: 420, maxWidth: 'calc(100vw - 32px)' }} onCancel={() => setLeaveVisible(false)}
-      footer={<div className="quiz-leave-actions">
-        <Button type="text" onClick={() => setLeaveVisible(false)}>取消</Button>
-        <Button onClick={() => resetToSetup('end')} title="清除本轮进度和草稿，保留已提交的作答记录">不保留</Button>
-        <Button type="primary" onClick={() => resetToSetup('pause')}>保留进度</Button>
-      </div>}>
-      <p className="quiz-leave-copy">还有 {remainingCount} 题未作答。保留进度后，可从右上角「后台任务」继续练习。</p>
-      <Text type="secondary">无论如何选择，已提交的作答记录都会保留。</Text>
-    </Modal>
     <QuestionNumberJumpDialog visible={contextActive && jumpDialogVisible && !!session} maxQuestionNumber={curveQueue.length} onJump={jump} onClose={() => setJumpDialogVisible(false)} />
     <AddToNoteModal question={noteQuestion} visible={noteVisible} onClose={() => setNoteVisible(false)} />
     <AddToPlanModal

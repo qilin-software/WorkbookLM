@@ -5,7 +5,8 @@ import { Link, MemoryRouter, useLocation } from 'react-router-dom';
 import { Message } from '@arco-design/web-react';
 import { ApiError } from '../lib/api';
 import { ImportTaskEntry, ImportTasks } from '../components/import/ImportTasks';
-import { listQuizProgress, loadQuizDrafts, loadQuizProgress } from '../lib/practiceProgress';
+import { listPracticeProgress, listQuizProgress, loadQuizDrafts, loadQuizProgress, loadStudyProgress, loadKnowledgeMemorizeProgress } from '../lib/practiceProgress';
+import { DEFAULT_SESSION_CURVE_CONFIG, readSessionCurveConfig, writeSessionCurveConfig } from '../lib/sessionCurve';
 import { defaultShortcutConfig } from '../lib/shortcuts';
 import { clearViewState } from '../lib/viewState';
 import { useSessionStore } from '../stores/sessionStore';
@@ -103,6 +104,11 @@ beforeEach(() => {
     if (url === '/api/banks') return Promise.resolve(SAMPLE_BANKS);
     if (url === '/api/banks/1/questions') return Promise.resolve(SAMPLE_QUESTIONS);
     if (url === '/api/banks/2/questions') return Promise.resolve(OTHER_QUESTIONS);
+    if (url === '/api/knowledge-points?bankId=1') return Promise.resolve([
+      { id: 11, bankId: 1, title: '第一章', content: '章节', questionIds: [] },
+      { id: 12, bankId: 1, headingPath: ['第一章'], title: '回归', content: '回归正文', questionIds: [] },
+      { id: 13, bankId: 1, headingPath: ['第一章'], title: '分类', content: '分类正文', questionIds: [] }
+    ]);
     return Promise.resolve([]);
   });
   let nextId = 9001;
@@ -129,11 +135,75 @@ beforeEach(() => {
   completeStudyMock.mockResolvedValue({ skippedSrs: 'not_enrolled' });
 });
 
-async function startQuiz(): Promise<void> {
+async function startQuiz(total = 3): Promise<void> {
   await screen.findByText('已选 3 / 3');
   fireEvent.click(screen.getByRole('button', { name: '开始练习' }));
-  await screen.findByText('第 1 / 3 题');
+  await screen.findByText(`第 1 / ${total} 题`);
 }
+
+describe('练习设置', () => {
+  it('全选和取消全选共用一个按钮，只影响当前筛选结果，保留其他勾选与手动顺序', async () => {
+    renderQuiz();
+    await screen.findByText('已选 3 / 3');
+    const toggle = screen.getByRole('button', { name: '取消全选（3）' });
+    expect(screen.getAllByRole('button', { name: /全选/ })).toHaveLength(1);
+    fireEvent.click(toggle);
+    expect(screen.getByText('已选 0 / 3')).toBeInTheDocument();
+    expect(toggle).toHaveTextContent('全选（3）');
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getAllByRole('button', { name: '下移' })[1]);
+    const search = screen.getByPlaceholderText('搜索标题、题干、章节或标签');
+    fireEvent.change(search, { target: { value: 'AI' } });
+    expect(toggle).toHaveTextContent('取消全选（1）');
+    fireEvent.click(toggle);
+    expect(screen.getByText('已选 2 / 3')).toBeInTheDocument();
+    fireEvent.change(search, { target: { value: '没有这道题' } });
+    expect(toggle).toBeDisabled();
+    fireEvent.change(search, { target: { value: '训练' } });
+    expect(toggle).toHaveTextContent(/^全选（2）$/);
+    fireEvent.click(toggle);
+    expect(toggle).toHaveTextContent('取消全选（2）');
+    await startQuiz();
+    expect(postMock).toHaveBeenLastCalledWith('/api/quiz/sessions', expect.objectContaining({ questionIds: [103, 102, 101] }));
+  });
+
+  it('在练习设置选择三轮，答题卡分轮、跨轮连续编号，后端只收到原始清单', async () => {
+    writeSessionCurveConfig({ ...DEFAULT_SESSION_CURVE_CONFIG, loops: 5, enabled: false });
+    renderQuiz();
+    await screen.findByText('已选 3 / 3');
+    expect(screen.getByText(/单轮 · 错题隔 3 题重现/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '记忆曲线' }));
+    await screen.findByText('刷题记忆曲线设置');
+    fireEvent.click(screen.getByText('推荐 · 三轮循环'));
+    expect(screen.getByText('3 题 × 3 轮 = 9 次')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('保存'));
+    expect(screen.getByText(/循环 3 轮 · 错题插本组末尾/)).toBeInTheDocument();
+    expect(readSessionCurveConfig()).toMatchObject({ loops: 5, enabled: false });
+    await startQuiz(9);
+    expect(postMock).toHaveBeenCalledExactlyOnceWith('/api/quiz/sessions', {
+      bankId: 1, questionIds: [101, 102, 103], shuffle: false, limit: 3
+    });
+    expect(document.querySelectorAll('.palette-round-title')).toHaveLength(3);
+    expect(document.querySelectorAll('.palette-item')).toHaveLength(9);
+    expect(screen.getByText('第 1 / 3 轮')).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'ArrowDown' });
+    expect(screen.getByText('第 2 / 3 轮')).toBeInTheDocument();
+    expect(screen.getByText('第 4 / 9 题')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '4' })).toHaveAttribute('aria-current', 'step');
+    expect(screen.getByText(SAMPLE_QUESTIONS[0].stem)).toBeInTheDocument();
+  });
+
+  it('关闭曲线后只出一轮，答错不追加重现', async () => {
+    writeSessionCurveConfig({ ...DEFAULT_SESSION_CURVE_CONFIG, enabled: false }, 'quiz');
+    renderQuiz();
+    await startQuiz();
+    fireEvent.keyDown(window, { key: '1' });
+    fireEvent.keyDown(window, { key: 'Enter' });
+    await screen.findByText(/回答错误，正确答案/);
+    expect(screen.getByText('第 1 / 3 题')).toBeInTheDocument();
+    expect(document.querySelector('.palette-round-title, .palette-item.repeat')).toBeNull();
+  });
+});
 
 describe('QuizPage — 错题标红与下一题交互', () => {
   it('未判分保留选择和解析，不标对错、不重现、不自动评分', async () => {
@@ -167,7 +237,7 @@ describe('QuizPage — 错题标红与下一题交互', () => {
     await screen.findByText(/暂无标准答案/);
     expect(document.querySelector('.quiz-option.wrong, .quiz-option.correct')).toBeNull();
     expect(completeStudyMock).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByText('会'));
+    fireEvent.click(screen.getByRole('button', { name: '会' }));
     expect(completeStudyMock).toHaveBeenCalledWith(expect.objectContaining({ resourceId: 102, quality: 4 }));
   });
 
@@ -407,10 +477,14 @@ function renderPractice(initialEntry = '/quiz') {
         <ImportTaskEntry />
         <Link to="/quiz?bankId=1">从题库进入 A</Link>
         <Link to="/quiz?bankId=2">从题库进入 B</Link>
-        <PracticePage initialTab="quiz" />
+        <PracticeRoute />
       </ImportTasks>
     </MemoryRouter>
   </QueryClientProvider>);
+}
+
+function PracticeRoute() {
+  return <PracticePage initialTab={useLocation().pathname === '/memorize' ? 'memorize' : 'quiz'} />;
 }
 
 function openTasks() {
@@ -430,12 +504,224 @@ async function pauseQuiz() {
   await screen.findByText('练习设置');
 }
 
+describe('刷题和背诵共用操作', () => {
+  const button = (name: string) => screen.getByRole('button', { name });
+  const click = (name: string) => fireEvent.click(button(name));
+  const key = (value: string) => fireEvent.keyDown(window, { key: value });
+
+  it('背题返回可取消，保留后同库另开，从后台切回时恢复原轮的曲线、已评条目、选项和揭示状态', async () => {
+    renderPractice('/memorize');
+    await screen.findByText('已选 3 / 3');
+    expect(button('记忆曲线').closest('.quiz-setup-header')).toHaveTextContent('循环 3 轮');
+    click('开始背题');
+    const first = loadStudyProgress()!.sessionId;
+    key('Enter');
+    key('2');
+    expect(screen.getByText('已评 1 / 9')).toBeInTheDocument();
+    expect(button('1')).toHaveClass('known');
+    expect(button('4')).not.toHaveClass('known');
+    fireEvent.click(screen.getByText('损失函数'));
+    click('揭示答案');
+    click('返回');
+    expect(await screen.findByText(/还有 8 题未评分/)).toBeInTheDocument();
+    key('ArrowRight');
+    key('2');
+    click('取消');
+    expect(loadStudyProgress()?.index).toBe(1);
+    expect(completeStudyMock).toHaveBeenCalledOnce();
+    await pauseQuiz();
+    expect(loadStudyProgress()).toBeNull();
+    writeSessionCurveConfig({ ...DEFAULT_SESSION_CURVE_CONFIG, loops: 1 });
+    click('开始背题');
+    expect(loadStudyProgress()?.curveLoops).toBe(1);
+    expect(listPracticeProgress()).toHaveLength(2);
+    await resumeCard(/背题 · 人工智能题库 · 第 2 \/ 9 题/);
+    expect(await screen.findByText(SAMPLE_QUESTIONS[1].analysis!)).toBeInTheDocument();
+    expect(loadStudyProgress()).toMatchObject({ sessionId: first, selectedOption: 'A', revealed: true });
+    expect(button('1')).toHaveClass('known');
+    click('重新开始');
+    expect(loadStudyProgress()).toMatchObject({ index: 0, curveLoops: 3, entryRatings: {}, selectedOption: null, revealed: false });
+    expect(listPracticeProgress()).toHaveLength(2);
+    expect(screen.getByText('已评 0 / 9')).toBeInTheDocument();
+    key('Enter');
+    expect(button('不会')).toBeEnabled();
+    click('返回');
+    click('不保留');
+    expect(listPracticeProgress()).toHaveLength(1);
+    expect(listPracticeProgress()[0].sessionId).not.toBe(first);
+  });
+
+  it('知识树只背叶子，切换全选、重开与暂停续背和背题一致，跨模式可以批量删除', async () => {
+    renderPractice();
+    await startQuiz();
+    fireEvent.click(screen.getByRole('tab', { name: '背诵' }));
+    await screen.findByText('已选 3 / 3');
+    click('开始背题');
+    fireEvent.click(screen.getByText('背知识点'));
+    await screen.findByText('已选 2 个知识点');
+    expect(button('记忆曲线').closest('.quiz-setup-header')).toHaveTextContent('循环 3 轮');
+    click('取消全选（2）');
+    expect(button('开始背知识点')).toBeDisabled();
+    click('全选（2）');
+    click('开始背知识点');
+    key('Enter');
+    key('1');
+    expect(document.querySelectorAll('.palette-item.repeat')).toHaveLength(1);
+    click('重新开始');
+    expect(screen.getByText('已评 0 / 6')).toBeInTheDocument();
+    expect(document.querySelectorAll('.palette-item.repeat')).toHaveLength(0);
+    fireEvent.keyDown(window, { key: 'g', ctrlKey: true });
+    const jump = await screen.findByLabelText('序号');
+    fireEvent.change(jump, { target: { value: '5' } });
+    fireEvent.keyDown(jump, { key: 'Enter' });
+    expect(button('5')).toHaveAttribute('aria-current', 'step');
+    click('显示内容');
+    await pauseQuiz();
+    expect(loadKnowledgeMemorizeProgress()).toBeNull();
+    expect(listPracticeProgress()).toHaveLength(3);
+    fireEvent.click(screen.getByRole('tab', { name: '刷题' }));
+    const card = await openTasks().findByRole('article', { name: /背知识点 · 人工智能题库 · 第 5 \/ 6 个知识点/ });
+    fireEvent.click(within(card).getByTitle('点击继续练习'));
+    expect(await screen.findByText('回归正文')).toBeInTheDocument();
+    expect(loadKnowledgeMemorizeProgress()?.index).toBe(4);
+    const panel = openTasks();
+    fireEvent.click(panel.getByRole('button', { name: '多选' }));
+    fireEvent.click(panel.getByRole('checkbox', { name: '全选' }));
+    fireEvent.click(panel.getByRole('button', { name: '删除所选进度' }));
+    fireEvent.click(await screen.findByRole('button', { name: '删除进度' }));
+    await waitFor(() => expect(listPracticeProgress().map(entry => entry.kind)).toEqual(['knowledge']));
+    fireEvent.click(screen.getByText('背题（题库）'));
+    await screen.findByText('练习设置');
+    expect(listPracticeProgress()).toHaveLength(1);
+  });
+
+  it('退出后恢复背题，跳到末题评分不会提前结束，定向任务不改普通进度', async () => {
+    const view = renderPractice('/memorize');
+    await screen.findByText('已选 3 / 3');
+    click('开始背题');
+    click('9');
+    key('Enter');
+    key('2');
+    expect(button('1')).toHaveAttribute('aria-current', 'step');
+    expect(button('9')).toHaveClass('known');
+    click('4');
+    view.unmount();
+    const task = renderPractice('/memorize?questionIds=102&dayQueue=1');
+    expect(await screen.findByText('第 1 / 1 题')).toBeInTheDocument();
+    expect(loadStudyProgress()?.index).toBe(3);
+    task.unmount();
+    renderPractice('/memorize');
+    expect(await screen.findByText('第 4 / 9 题')).toBeInTheDocument();
+    expect(button('9')).toHaveClass('known');
+    expect(button('3')).not.toHaveClass('known');
+  });
+});
+
 async function startBankB() {
   fireEvent.click(screen.getByText('从题库进入 B'));
   await screen.findByText('已选 2 / 2');
   fireEvent.click(screen.getByRole('button', { name: '开始练习' }));
   await screen.findByText('第 1 / 2 题');
 }
+
+describe('刷题记忆曲线', () => {
+  it('日历与计划保持单轮，手动错题再练可以设置多轮，均不改常规进度', async () => {
+    writeSessionCurveConfig(DEFAULT_SESSION_CURVE_CONFIG, 'quiz');
+    for (const query of ['planItemId=8', 'planGroupId=9', 'fromQueue=1&dayQueue=1&autoStart=1']) {
+      const task = renderQuiz(`/quiz?questionIds=101,102&${query}`);
+      expect(screen.queryByRole('button', { name: '记忆曲线' })).toBeNull();
+      if (!query.includes('autoStart')) fireEvent.click(screen.getByRole('button', { name: '开始练习' }));
+      await screen.findByText('第 1 / 2 题');
+      expect(document.querySelector('.palette-round-title')).toBeNull();
+      task.unmount();
+    }
+    renderQuiz('/quiz?questionIds=101,102');
+    expect(screen.getByRole('button', { name: '记忆曲线' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: '开始练习' }));
+    await screen.findByText('第 1 / 6 题');
+    expect(listQuizProgress()).toEqual([]);
+  });
+
+  it('未判分的解答题不计为过关，不触发连对加练', async () => {
+    writeSessionCurveConfig({ ...DEFAULT_SESSION_CURVE_CONFIG, passStreak: 2, skipPassed: true }, 'quiz');
+    renderQuiz('/quiz?bankId=2&questionIds=202&from=bank');
+    await screen.findByText('已选 1 / 2');
+    fireEvent.click(screen.getByRole('button', { name: '开始练习' }));
+    await screen.findByText('第 1 / 3 题');
+    fireEvent.change(screen.getByPlaceholderText(/写下你的解答/), { target: { value: '解答' } });
+    postMock.mockResolvedValueOnce({ isCorrect: null, gradingStatus: 'ungraded', correctAnswer: '' });
+    fireEvent.click(screen.getByRole('button', { name: /提交并请求/ }));
+    await screen.findByText(/答案已保存，AI 辅助判题不可用/);
+    expect(loadQuizProgress()?.curveStates).toEqual({});
+    expect(screen.getByText('已答 1 / 3')).toBeInTheDocument();
+  });
+
+  it('题库手选按组重现，续答保留原队列与草稿，重新开始只重建原有轮次', async () => {
+    writeSessionCurveConfig({ ...DEFAULT_SESSION_CURVE_CONFIG, loops: 2, groupSize: 2 }, 'quiz');
+    const first = renderPractice('/quiz?bankId=1&questionIds=102,101,103&from=bank');
+    await startQuiz(6);
+    await waitFor(() => expect(screen.getByTestId('route')).toHaveTextContent(/^\/quiz$/));
+    fireEvent.keyDown(window, { key: '2' });
+    expect(screen.getByRole('button', { name: /学习率/ })).toHaveClass('selected');
+    fireEvent.keyDown(window, { key: 'Enter' });
+    await screen.findByText(/回答错误，正确答案/);
+    expect(loadQuizProgress()?.curveQueue.map(entry => entry.resourceId)).toEqual([102, 101, 102, 103, 102, 101, 103]);
+    fireEvent.click(screen.getByRole('button', { name: '3' }));
+    fireEvent.keyDown(window, { key: '1' });
+    first.unmount();
+
+    writeSessionCurveConfig({ ...DEFAULT_SESSION_CURVE_CONFIG, loops: 5 }, 'quiz');
+    renderQuiz();
+    expect(await screen.findByText('第 3 / 7 题')).toBeInTheDocument();
+    expect(screen.getByText('第 1 / 2 轮')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '1' })).toHaveClass('wrong');
+    expect(screen.getByRole('button', { name: '3' })).toHaveClass('repeat', 'current');
+    expect(screen.getByRole('button', { name: /损失函数/ })).toHaveClass('selected');
+    fireEvent.keyDown(window, { key: 'Enter' });
+    await screen.findByText('回答正确');
+    expect(postMock).toHaveBeenLastCalledWith('/api/quiz/sessions/9001/submit', expect.objectContaining({
+      questionId: 102, resumeQuestionIds: [102, 101, 103]
+    }));
+    expect(completeStudyMock).toHaveBeenLastCalledWith(expect.objectContaining({ isCorrect: true, forceAdvance: true }));
+    fireEvent.click(screen.getByRole('button', { name: '5' }));
+    expect(screen.getByText('第 2 / 2 轮')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /损失函数/ })).not.toHaveClass('selected');
+    fireEvent.keyDown(window, { key: '1' });
+    fireEvent.keyDown(window, { key: 'Enter' });
+    await screen.findByText('回答正确');
+    expect(postMock.mock.calls.filter(([url]) => url.endsWith('/submit'))).toHaveLength(3);
+    expect(completeStudyMock).toHaveBeenCalledTimes(2);
+
+    fireEvent.click(screen.getByRole('button', { name: '重新开始' }));
+    await screen.findByText('第 1 / 6 题');
+    expect(postMock).toHaveBeenLastCalledWith('/api/quiz/sessions', { bankId: 1, questionIds: [102, 101, 103], shuffle: false, limit: 3 });
+    expect(document.querySelector('.palette-item.repeat, .palette-item.answered, .palette-item.wrong')).toBeNull();
+    expect(loadQuizProgress()?.curveConfig).toMatchObject({ loops: 2, groupSize: 2 });
+    await pauseQuiz();
+    expect(screen.getByText(/循环 5 轮/)).toBeInTheDocument();
+  });
+
+  it('过关后只跳过未开始的轮次，不丢失已提交的答案和其他轮的草稿', async () => {
+    writeSessionCurveConfig({ ...DEFAULT_SESSION_CURVE_CONFIG, loops: 4, skipPassed: true }, 'quiz');
+    renderQuiz();
+    await startQuiz(12);
+    fireEvent.click(screen.getByRole('button', { name: '7' }));
+    fireEvent.keyDown(window, { key: '1' });
+    fireEvent.click(screen.getByRole('button', { name: '4' }));
+    fireEvent.keyDown(window, { key: '2' });
+    fireEvent.keyDown(window, { key: 'Enter' });
+    await screen.findByText('回答正确');
+    fireEvent.click(screen.getByRole('button', { name: '1' }));
+    fireEvent.keyDown(window, { key: '2' });
+    fireEvent.keyDown(window, { key: 'Enter' });
+    await screen.findByText('回答正确');
+    expect(screen.getByText('已答 2 / 11')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '4' })).toHaveClass('answered');
+    fireEvent.click(screen.getByRole('button', { name: '7' }));
+    expect(screen.getByRole('button', { name: /正确/ })).toHaveClass('selected');
+    expect(completeStudyMock).toHaveBeenCalledOnce();
+  });
+});
 
 describe('刷题多轮进度与后台任务', () => {
   it('从题库切换 A、B，经后台任务和背诵标签返回，题号、错题重现与未提交答案分别保留', async () => {

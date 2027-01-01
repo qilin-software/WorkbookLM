@@ -453,7 +453,7 @@ export function SettingsPage(): JSX.Element {
         <div className="panel-header"><h2>会话内记忆曲线</h2></div>
         <div className="panel-body form-stack">
           <div>
-            <Typography.Text type="secondary">短周期记忆曲线：背题 / 背知识点时所选条目循环出现多遍，答错条目按策略重复；刷题固定为单轮 + 答错延迟重现。也可在「练习 → 背诵」内的记忆曲线设置弹窗中调整。</Typography.Text>
+            <Typography.Text type="secondary">这里的设置与「练习 → 背诵」共用，适用于背题和背知识点。刷题的轮数和错题重现方式可在「练习 → 刷题 → 练习设置 → 记忆曲线」中单独调整。</Typography.Text>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16 }}>
             <div>
@@ -512,7 +512,7 @@ export function SettingsPage(): JSX.Element {
               <div>
                 <Typography.Text bold>重现间隔</Typography.Text>
                 <br />
-                <Typography.Text type="secondary">答错后隔多少个条目再次出现（推荐 3）；刷题模式始终使用此策略。</Typography.Text>
+                <Typography.Text type="secondary">答错后隔多少个条目再次出现（推荐 3）。</Typography.Text>
               </div>
               <InputNumber
                 value={curveConfig.gap}

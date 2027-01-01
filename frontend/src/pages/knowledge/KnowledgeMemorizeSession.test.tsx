@@ -33,7 +33,7 @@ const POINT: KnowledgePoint = {
 };
 
 async function rate(known: boolean): Promise<void> {
-  const reveal = screen.queryByText('显示内容');
+  const reveal = screen.queryByRole('button', { name: '显示内容' });
   if (reveal) {
     await act(async () => {
       fireEvent.click(reveal);
@@ -41,7 +41,7 @@ async function rate(known: boolean): Promise<void> {
     });
   }
   await act(async () => {
-    fireEvent.click(screen.getByText(known ? '会' : '不会'));
+    fireEvent.click(screen.getByRole('button', { name: known ? '会' : '不会' }));
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
 }
@@ -69,7 +69,7 @@ describe('KnowledgeMemorizeSession 跨天评分', () => {
     useUiStore.getState().clearPageContext();
     const view = render(<MemoryRouter><KnowledgeMemorizeSession points={[POINT]} questions={[]} ids={[1]} /></MemoryRouter>);
     expect(useUiStore.getState().pageContext.markdown).not.toContain(POINT.content);
-    fireEvent.click(screen.getByText('显示内容'));
+    fireEvent.click(screen.getByRole('button', { name: '显示内容' }));
     expect(useUiStore.getState().pageContext.markdown).toContain(POINT.content);
     view.rerender(<MemoryRouter><KnowledgeMemorizeSession points={[POINT]} questions={[]} ids={[1]} contextActive={false} /></MemoryRouter>);
     expect(useUiStore.getState().pageContext.markdown).toBe('');
@@ -127,11 +127,9 @@ describe('KnowledgeMemorizeSession 跨天评分', () => {
     const hint = document.querySelector('.memorize-shortcut-hint');
     expect(hint).toBeInTheDocument();
     expect(hint?.closest('.study-session-main')?.querySelector('.quiz-card')).toBeInTheDocument();
-    expect(hint).toHaveTextContent('Enter 显示答案 / 内容');
-    expect(hint).toHaveTextContent('1 不会');
-    expect(hint).toHaveTextContent('2 会');
-    expect(hint).toHaveTextContent('PgUp/P 上一个');
-    expect(hint).toHaveTextContent('PgDn/N 下一个');
+    expect(hint).toHaveTextContent('Enter 显示内容');
+    expect(hint).toHaveAttribute('title', expect.stringContaining('1 不会，2 会'));
+    expect(hint).toHaveAttribute('title', expect.stringContaining('PgUp/P 上一个，PgDn/N 下一个'));
   });
   it('uses practice-style keyboard shortcuts to reveal and rate a knowledge point', async () => {
     openSession();

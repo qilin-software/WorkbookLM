@@ -38,7 +38,7 @@ export const SHORTCUT_SCOPES: ShortcutScopeMeta[] = [
 ];
 
 export type ShortcutAction =
-  | 'quizGridUp' | 'quizGridDown' | 'quizGridLeft' | 'quizGridRight' | 'memorizeGridUp' | 'memorizeGridDown' | 'memorizeGridLeft' | 'memorizeGridRight' | 'quizOption1' | 'quizOption2' | 'quizOption3' | 'quizOption4' | 'quizOption5' | 'quizOption6' | 'quizOption7' | 'quizOption8' | 'quizOption9' | 'pointPrev' | 'pointNext' | 'pointFinish' | 'aiSteer' | 'kcFindNext' | 'kcFindPrev'
+  | 'quizGridUp' | 'quizGridDown' | 'quizGridLeft' | 'quizGridRight' | 'memorizeGridUp' | 'memorizeGridDown' | 'memorizeGridLeft' | 'memorizeGridRight' | 'quizOption1' | 'quizOption2' | 'quizOption3' | 'quizOption4' | 'quizOption5' | 'quizOption6' | 'quizOption7' | 'quizOption8' | 'quizOption9' | 'pointPrev' | 'pointNext' | 'pointFinish' | 'pointJump' | 'aiSteer' | 'kcFindNext' | 'kcFindPrev'
   | 'pointGridUp' | 'pointGridDown' | 'pointGridLeft' | 'pointGridRight'
   | 'toggleAi' | 'toggleTheme' | 'openSettings'
   | 'quizSubmit' | 'quizNext' | 'quizPrev' | 'quizJump'
@@ -95,6 +95,7 @@ export const SHORTCUT_ACTIONS: ShortcutActionMeta[] = [
   { id: 'pointGridRight', scope: 'knowledgeStudy', label: '向右移动（网格）', description: '', defaults: ['ArrowRight'], phase: 'moving' },
   { id: 'pointPrev', scope: 'knowledgeStudy', label: '上一个知识点', description: '', defaults: ['PageUp', 'P'] },
   { id: 'pointNext', scope: 'knowledgeStudy', label: '下一个知识点', description: '', defaults: ['Enter', 'PageDown', 'N'], phase: 'moving' },
+  { id: 'pointJump', scope: 'knowledgeStudy', label: '按序号跳转', description: '背知识点时按连续序号跳转。', defaults: ['Ctrl+G'] },
   { id: 'pointFinish', scope: 'knowledgeStudy', label: '结束背诵（最后一个知识点）', description: '', defaults: ['ArrowRight'], phase: 'last' },
   { id: 'aiSteer', scope: 'ai', label: '回复中插入指令', description: '', defaults: ['Ctrl+Enter'] },
   { id: 'kcFindNext', scope: 'knowledgeCard', label: '下一个搜索结果', description: '', defaults: ['Enter'] },

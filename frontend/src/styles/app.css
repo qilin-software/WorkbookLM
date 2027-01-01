@@ -458,6 +458,12 @@ button, input, textarea, select { font: inherit; }
 /* 刷题卡片 */
 .quiz-page { max-width: 1800px; container: quiz / inline-size; }
 .quiz-page .quiz-setup-heading { max-width: 1180px; margin: 0 auto 16px; flex-direction: row; align-items: center; gap: 12px; }
+.quiz-setup-header h2, .quiz-setup-header .arco-btn { flex-shrink: 0; }
+.quiz-curve-summary { margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--muted); }
+.quiz-page .quiz-progress { flex-wrap: wrap; }
+.quiz-page .palette-grid { position: relative; }
+.quiz-page .palette-round-title { grid-column: 1 / -1; margin: 6px 0 0; font-weight: 600; }
+.quiz-page .palette-round-title:first-child { margin-top: 0; }
 .quiz-session-heading { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
 .quiz-session-heading h1 { flex: 1; min-width: 0; margin: 0; font-size: 1.3em; font-weight: 600; color: var(--text-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .quiz-session-heading .arco-btn { flex-shrink: 0; }
@@ -467,6 +473,7 @@ button, input, textarea, select { font: inherit; }
 .quiz-legend span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .quiz-legend span::before { content: ''; width: 9px; height: 9px; border-radius: 3px; background: var(--accent); }
 .quiz-legend .correct::before { background: var(--success); }
+.quiz-legend .review::before { background: var(--warn); }
 .quiz-legend .incorrect::before { background: var(--danger); }
 .quiz-legend .ungraded::before { background: var(--line-strong); }
 .quiz-legend .repeat::before { background: transparent; border: 1px dashed var(--warn); }
@@ -553,6 +560,12 @@ button, input, textarea, select { font: inherit; }
 
 /* 背题 / 背知识点：选题、题号面板、会话布局 */
 .study-setup-panel { max-width: 1180px; margin: 0 auto; }
+.arco-modal.session-curve-modal { width: min(620px, calc(100vw - 32px)); }
+.session-curve-modal .arco-modal-content { max-height: calc(100vh - 148px); overflow-y: auto; padding-block: 16px; }
+.session-curve-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 8px 0; }
+@media (max-width: 540px) {
+  .session-curve-row { flex-wrap: wrap; gap: 6px; }
+}
 .advanced-selector { display: grid; gap: 12px; width: 100%; }
 .advanced-filters { display: grid; grid-template-columns: minmax(220px, 1.3fr) repeat(3, minmax(150px, 1fr)); gap: 10px; }
 .advanced-filters-compact { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; justify-content: flex-start; }
@@ -593,6 +606,9 @@ button, input, textarea, select { font: inherit; }
   .palette-grid { max-height: 180px; }
   .quiz-card { padding: 18px 16px; }
 }
+@container quiz (width < 520px) {
+  .quiz-curve-summary { display: none; }
+}
 @container quiz (min-width: 800px) {
   .quiz-page .study-session-layout {
     grid-template-columns: clamp(200px, 100px + 11cqi, 288px) minmax(0, 1fr);
@@ -620,10 +636,7 @@ button, input, textarea, select { font: inherit; }
 .palette-round { margin-bottom: 12px; }
 .palette-round-title { margin-bottom: 6px; color: var(--muted); font-size: 12px; }
 .memorize-mode-bar { display: flex; justify-content: center; margin-bottom: 14px; }
-.memorize-picker-layout { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 18px; align-items: start; }
 .memorize-tree { max-height: 540px; overflow: auto; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-md); }
-.memorize-picker-summary { position: sticky; top: 16px; }
-.memorize-picker-summary .setup-actions { justify-content: stretch; }
 .stubborn-practice-card { margin: 12px 0; padding: 10px 12px; border: 1px solid var(--warn-border); border-radius: var(--radius-md); background: var(--warn-soft); }
 .stubborn-practice-items { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .memory-card { min-height: 400px; }
@@ -1777,8 +1790,6 @@ html[data-theme='dark'] {
   .stat-grid { grid-template-columns: 1fr; }
   .form-row { grid-template-columns: 1fr; }
   .knowledge-masonry { grid-template-columns: 1fr; }
-  .memorize-picker-layout { grid-template-columns: 1fr; }
-  .memorize-picker-summary { position: static; }
   .advanced-filters { grid-template-columns: 1fr; }
   .study-session-layout { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   .question-palette { position: static; }
