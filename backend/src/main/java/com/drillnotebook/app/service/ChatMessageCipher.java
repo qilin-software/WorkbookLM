@@ -143,6 +143,14 @@ public class ChatMessageCipher {
         return withTokenCount(value, "supplementTextTokens", tokens);
     }
 
+    public Encrypted withSupplementPosition(Encrypted value, ChatSupplement.Position position) {
+        try {
+            Map<String, Object> meta = new LinkedHashMap<>(readMeta(value.meta()));
+            meta.put("processPosition", position);
+            return new Encrypted(value.cipher(), mapper.writeValueAsString(meta));
+        } catch (Exception error) { throw new ChatCryptoException("插话位置无法保存", error); }
+    }
+
     public Encrypted withModelContext(Encrypted value, ModelContextSnapshot snapshot) {
         if (snapshot == null) return value;
         try {

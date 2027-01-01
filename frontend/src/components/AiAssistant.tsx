@@ -25,7 +25,7 @@ import { appendMarkdownBlock } from '../lib/aiContext';
 import { safeFileName } from '../lib/export';
 import { capturePageSnapshot, materialLinkTarget } from '../lib/pageSnapshot';
 import { useAiChatTurn } from '../hooks/useAiChatTurn';
-import type { OriginalTurnInput, TurnAttachment, TurnEvent, TurnInput } from '../hooks/useAiChatTurn';
+import type { OriginalTurnInput, TurnAttachment, TurnEvent, TurnInput, TurnStatusView } from '../hooks/useAiChatTurn';
 import { canContinueTurn, executionStopNotice, historyNotice, outcomeNotice, statusNotice } from '../lib/aiTurnText';
 import type { TurnNotice } from '../lib/aiTurnText';
 import { historyQueryKey, useChatHistoryPages } from '../hooks/useChatHistoryPages';
@@ -39,14 +39,13 @@ import { describeAccelerators, isShortcutRecording, matchesAny } from '../lib/sh
 import { MarkdownContent } from './markdown/MarkdownRenderer';
 import { SessionReferencePreview } from './ai-session/SessionReferencePreview';
 import { useUiStore } from '../stores/uiStore';
-import { ToolActivityGroup } from './ai-memory/ToolActivityGroup';
 import { mergeToolActivities, readToolActivities, settleToolActivities } from '../lib/toolActivity';
 import type { ToolActivity } from '../lib/toolActivity';
 import { readProcessSegments } from '../lib/processSegment';
 import { isConfirmedToolMutation, refreshToolMutation } from '../lib/toolMutationEffects';
 import { useChatQueue } from '../hooks/useChatQueue';
 import { ChatQueue } from './ai-session/ChatQueue';
-import { splitReply } from '../lib/chatQueue';
+import { AssistantReply } from './ai-session/AssistantReply';
 import { parseAssistantDrafts, type AssistantDraftDocument } from '../lib/assistantDrafts';
 import { registerUpdateParticipant } from '../lib/updatePreparation';
 
@@ -94,6 +93,16 @@ function contentText(content: string | ChatContentPart[], displayContent?: strin
   if (displayContent) return displayContent;
   if (typeof content === 'string') return content;
   return content.map((part) => (part.type === 'text' ? part.text ?? '' : '[图片附件]')).filter(Boolean).join('\n');
+}
+
+/** 断流或停止后的状态可能比最后收到的增量更完整，正文和分段位置必须一起回填。 */
+function recoveredReply(previous: ChatMessage, status: TurnStatusView): Partial<ChatMessage> {
+  return {
+    content: status.reply ?? previous.content,
+    reasoning: status.reasoning ?? previous.reasoning,
+    processSegments: status.processSegments ? readProcessSegments(status.processSegments) : previous.processSegments,
+    supplements: status.supplements ?? previous.supplements
+  };
 }
 
 function readAsDataUrl(file: File): Promise<string> {
@@ -430,7 +439,8 @@ export function AiAssistant(): JSX.Element {
       coveredIds.add(row.id);
       if (row.requestId) covered.add(`${row.role}:${row.requestId}`);
       const mirror = snapshotsById.get(row.id) ?? (row.role === 'assistant' && row.requestId ? snapshots.get(row.requestId) : undefined);
-      const useMirror = !!mirror && (mirror.streaming || !!mirror.retryOf && row.requestId !== mirror.requestId);
+      // 终态已到而历史仍是运行中的占位时，保留整份本地快照，防止插话和过程短暂回跳。
+      const useMirror = !!mirror && (mirror.streaming || row.turnStatus === 'RUNNING' || !!mirror.retryOf && row.requestId !== mirror.requestId);
       if (mirror?.requestId) covered.add(`${row.role}:${mirror.requestId}`);
       return {
         id: row.id,
@@ -473,6 +483,13 @@ export function AiAssistant(): JSX.Element {
     }
     return server;
   }, [history.messages, history.focused, history.totalRounds, messages]);
+  // 插话确认帧常比队列轮询早到，气泡出现的同一帧就撤下对应的等待行。
+  const visibleQueue = useMemo(() => {
+    const view = queue.data;
+    if (!view?.steering?.length) return view;
+    const received = new Set(visibleMessages.flatMap(item => item.supplements?.filter(s => s.state === 'RECEIVED').map(s => s.requestId) ?? []));
+    return { ...view, steering: view.steering.filter(item => item.state !== 'RECEIVED' && !received.has(item.requestId)) };
+  }, [queue.data, visibleMessages]);
   const totalRounds = Math.max(history.totalRounds ?? 0, ...visibleMessages.filter(item => item.role === 'user').map(item => item.roundNumber ?? 0));
   const detectReadingRound = (): void => {
     const container = chatContainerRef.current;
@@ -629,7 +646,7 @@ export function AiAssistant(): JSX.Element {
     el.scrollTop += el.scrollHeight - anchor;
     lastScrollTopRef.current = el.scrollTop;
   }, [history.messages]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = chatContainerRef.current;
     if (!el) return;
     if (restoreScrollRef.current !== null && !history.isLoading) {
@@ -830,7 +847,8 @@ export function AiAssistant(): JSX.Element {
       const finalRecovery = recovery === undefined ? last.recovery : recovery;
       const finalNotice = finalRecovery ? undefined : notice ?? last.notice;
       if (discardUnstartedRetry && last.retryOf
-        || !text.trim() && !reasoning.trim() && !toolActivities.length && !finalRecovery && !finalNotice && !last.contextCompaction?.completed) {
+        || !text.trim() && !reasoning.trim() && !toolActivities.length && !last.processSegments?.length
+          && !last.supplements?.some(s => s.state === 'RECEIVED') && !finalRecovery && !finalNotice && !last.contextCompaction?.completed) {
         next.splice(index, 1);
         // 未产生新回答时撤回本地重试身份；服务端历史决定原轮次是否已经替换。
         if (last.retryOf) {
@@ -886,7 +904,8 @@ export function AiAssistant(): JSX.Element {
         const originalAnswer = history.messages.find(row => row.role === 'assistant' && (row.requestId === event.requestId || row.requestId === snapshot.retryOf));
         const index = next.findIndex((item) => item.role === 'assistant' && (item.requestId === event.requestId || originalAnswer && item.id === originalAnswer.id));
         const previous = index < 0 ? undefined : next[index];
-        if (!running && snapshot.status === 'COMPLETED' && !previous && !snapshot.reply && !snapshot.reasoning && !snapshot.toolActivities?.length && !snapshot.recovery && !snapshot.contextCompaction?.completed) return next;
+        if (!running && snapshot.status === 'COMPLETED' && !previous && !snapshot.reply && !snapshot.reasoning && !snapshot.toolActivities?.length
+          && !snapshot.processSegments?.length && !snapshot.supplements?.some(s => s.state === 'RECEIVED') && !snapshot.recovery && !snapshot.contextCompaction?.completed) return next;
         const item: ChatMessage = { ...previous, id: originalAnswer?.id ?? previous?.id, role: 'assistant', content: snapshot.reply ?? previous?.content ?? '',
           reasoning: snapshot.reasoning ?? previous?.reasoning, requestId: event.requestId, retryOf: snapshot.retryOf ?? previous?.retryOf ?? undefined, streaming: running,
           supplements: snapshot.supplements ?? previous?.supplements,
@@ -915,7 +934,7 @@ export function AiAssistant(): JSX.Element {
     if (event.type === 'reconciled') {
       // 取消后的确认按原 requestId 回填，不能套用指向新一轮的 turnTargetRef。
       setMessages((current) => current.map((item) => item.role === 'assistant' && item.requestId === event.requestId
-        ? { ...item, recovery: event.status.recovery === undefined ? item.recovery : event.status.recovery,
+        ? { ...item, ...recoveredReply(item, event.status), recovery: event.status.recovery === undefined ? item.recovery : event.status.recovery,
           failure: event.status.status === 'COMPLETED' ? undefined : event.status.failure ?? item.failure,
           contextCompaction: event.status.contextCompaction
             ? { ...event.status.contextCompaction, running: false, marks: event.status.contextCompaction.marks ?? item.contextCompaction?.marks }
@@ -993,7 +1012,8 @@ export function AiAssistant(): JSX.Element {
         return;
       case 'status': {
         const settled = event.status.status !== undefined && event.status.status !== 'RUNNING';
-        patchAssistant((previous) => ({ failure: event.status.status === 'COMPLETED' ? undefined : event.status.failure ?? previous.failure,
+        patchAssistant((previous) => ({ ...recoveredReply(previous, event.status),
+          failure: event.status.status === 'COMPLETED' ? undefined : event.status.failure ?? previous.failure,
           contextCompaction: event.status.contextCompaction
             ? { ...event.status.contextCompaction, running: false, marks: event.status.contextCompaction.marks ?? previous.contextCompaction?.marks }
             : previous.contextCompaction }));
@@ -1146,6 +1166,11 @@ export function AiAssistant(): JSX.Element {
       setMessages(current => [...current.filter(item => item._key !== userKey && item._key !== assistantKey && item.requestId !== requestId),
         { ...originalUser, _key: userKey, retryOf: requestId },
         { id: originalAnswer?.id, createdAt: originalAnswer?.createdAt, role: 'assistant', content: '', reasoning: '',
+          toolActivities: originalAnswer?.toolActivities, processSegments: originalAnswer?.processSegments,
+          supplements: originalAnswer?.supplements?.filter(s => s.state === 'RECEIVED').map(s => ({
+            ...s, replyOffset: 0,
+            processPosition: s.processPosition && { ...s.processPosition, reasoningOffset: 0, compactions: 0 }
+          })),
           streaming: true, _key: assistantKey, retryOf: requestId, ...usedModel }]);
       stickyBottomRef.current = originalAnswer === visibleMessages.at(-1);
       turn.send(input);
@@ -1459,12 +1484,7 @@ export function AiAssistant(): JSX.Element {
                   data-conversation-round={item.role === 'user' ? item.roundNumber : undefined}
                   className={`chat-message ${item.role}${isAssistant && item._key === lastAssistantKey ? ' is-latest' : ''}${item.id !== undefined && item.id === highlightedMessage ? ' is-jump-target' : ''}`}>
                   {isAssistant && item.model ? <p className="chat-turn-model">{item.model}{item.reasoningEffort ? ` · 思考 ${item.reasoningEffort}` : ''}</p> : null}
-                  {isAssistant && (item.streaming || item.toolActivities?.length || item.processSegments?.length || item.reasoning || item.contextCompaction?.marks?.length) ? <ToolActivityGroup
-                    activities={item.toolActivities ?? []} active={item.streaming}
-                    segments={item.processSegments} reasoning={item.reasoning} answering={text !== ''}
-                    showStatus={!item.contextCompacting && !item.recovery}
-                    compactions={item.contextCompaction?.marks} compacting={item.contextCompacting}
-                    renderText={(value) => <MarkdownContent value={value} onSessionLink={setSessionReference} onMaterialLink={openMaterial} />}
+                  {isAssistant ? <AssistantReply item={item} text={text} onSessionLink={setSessionReference}
                     onOpenSession={(link) => {
                       const target = sessionsQuery.data?.find((entry) => entry.sessionLink === link);
                       if (target) selectSession(target.id);
@@ -1474,19 +1494,11 @@ export function AiAssistant(): JSX.Element {
                       });
                     }}
                     onOpenMaterial={openMaterial}
-                    onDisclosure={() => { stickyBottomRef.current = false; }} /> : null}
-                  {isAssistant && item.supplements?.some((s) => s.state === 'RECEIVED')
-                    ? splitReply(text, item.supplements).map((part) => part.role === 'user'
-                      ? <div className="chat-supplement" key={part.key}><small>插话 · 已接收</small><MarkdownContent value={part.text} onSessionLink={setSessionReference} onMaterialLink={openMaterial} />
-                        {!!part.attachments?.length && <small>{part.attachments.join(' · ')}</small>}</div>
-                      : <MarkdownContent key={part.key} value={part.text} onSessionLink={setSessionReference} onMaterialLink={openMaterial} />)
+                    onDisclosure={() => { stickyBottomRef.current = false; }} />
                     : <MarkdownContent value={text} onSessionLink={setSessionReference} onMaterialLink={openMaterial} />}
                   {!isAssistant && item.page ? (item.page.link
                     ? <button type="button" className="chat-bound-page" title="提交时的业务页面，点击在主窗口查看" onClick={() => { void openMaterial(item.page!.link!); }}><FileText size={12} />{item.page.title}</button>
                     : <span className="chat-bound-page" title="提交时的业务页面"><FileText size={12} />{item.page.title}</span>) : null}
-                  {/* 回答正文开始后，进度由正文末尾的光标表示；之前的阶段由过程里的状态行表示。 */}
-                  {isAssistant && item.streaming && !item.contextCompacting && text !== ''
-                    && !item.toolActivities?.some((row) => row.state === 'RUNNING') ? <span className="chat-stream-cursor" aria-hidden="true" /> : null}
                   {isAssistant && item.recovery ? <RecoveryFeedback value={item.recovery} active={item.streaming} failureMessage={item.failure?.message} onStop={stopGeneration} /> : null}
                   {item.notice && !item.recovery ? (
                     <div className="ai-retrieval-notice">
@@ -1610,9 +1622,9 @@ export function AiAssistant(): JSX.Element {
           {queue.unconfirmed && !queueSubmitting && <div className="chat-queue-uncertain" role="status">上次提交结果待确认
             <Button type="text" size="mini" loading={queueSubmitting} onClick={() => void retryQueueSubmission()}>核对提交</Button>
           </div>}
-          <ChatQueue sessionId={sessionId} view={queue.data} runningId={streaming ? turn.requestId : null}
+          <ChatQueue sessionId={sessionId} view={visibleQueue} runningId={streaming ? turn.requestId : null}
             loadingError={queue.isError} retry={() => void queue.refetch()} action={queue.action} pause={queue.pause} />
-          <div ref={composeRef} className={`chat-compose ai-drawer-compose${queue.data?.items?.length || queue.data?.steering?.length ? ' has-queue' : ''}`}>
+          <div ref={composeRef} className={`chat-compose ai-drawer-compose${visibleQueue?.items?.length || visibleQueue?.steering?.length ? ' has-queue' : ''}`}>
             <TextArea
               autoSize={{ minRows: 2, maxRows: 6 }}
               disabled={!draftsReady || createSessionMutation.isPending}

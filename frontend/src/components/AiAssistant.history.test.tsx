@@ -134,6 +134,30 @@ describe('AiAssistant 会话引用', () => {
     expect(screen.queryByText('这一轮已完成，显示的内容可能不完整')).not.toBeInTheDocument();
   });
 
+  it('切回会话后按运行快照恢复插话与最新思考，不把旧回复当成正在输出', async () => {
+    const getOther = apiGet.getMockImplementation()!;
+    const current = { sessionId: 10, requestId: 'live', status: 'RUNNING', active: true, userText: '请出题',
+      reply: '原回复', reasoning: '先想再想', supplements: [{ requestId: 'extra', state: 'RECEIVED',
+        userText: '改用中文', replyOffset: 3, processPosition: { tools: 0, segments: 0, compactions: 0, reasoningOffset: 2 } }] };
+    apiGet.mockImplementation((url: string) => url.startsWith('/api/ai/sessions/runtime')
+      ? Promise.resolve({ sessions: [{ sessionId: 10, requestId: 'live', status: 'RUNNING', queueCount: 0 }],
+        current: url.endsWith('sessionId=10') ? current : undefined }) : getOther(url));
+    renderAssistant();
+    await screen.findByText('再想');
+    fireEvent.click(screen.getByRole('button', { name: '切换会话' }));
+    fireEvent.click(screen.getByRole('button', { name: /S2 0 条消息/ }));
+    await waitFor(() => expect(screen.queryByText('改用中文')).toBeNull());
+    current.reasoning += '一步';
+    fireEvent.click(screen.getByRole('button', { name: '切换会话' }));
+    fireEvent.click(screen.getByRole('button', { name: /^S 0 条消息/ }));
+    const thought = await screen.findByText('再想一步');
+    expect(thought).toHaveClass('is-live');
+    expect(document.querySelector('.chat-message.assistant.is-latest')).toHaveTextContent(/先想.*原回复.*改用中文.*再想一步.*正在思考/);
+    expect(document.querySelectorAll('.chat-supplement')).toHaveLength(1);
+    expect(document.querySelector('.chat-stream-cursor')).toBeNull();
+    expect(apiStream).not.toHaveBeenCalled();
+  });
+
   it('尚未开始的派发只显示等待状态，不提前插入聊天正文', async () => {
     const getOther = apiGet.getMockImplementation()!;
     apiGet.mockImplementation((url: string) => url.startsWith('/api/ai/sessions/runtime')

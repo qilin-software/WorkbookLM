@@ -577,6 +577,7 @@ runtime 响应为 `{sessions:[{sessionId,requestId,status,phase?,paused?,queueCo
 - 队列项转插话也要带 `targetRequestId`。插话绑定点击时的运行，在下一次模型请求前接入，不取消当前上游或工具；受理、发送中、已接收、交付未知分别展示。未知交付不自动重发；最终响应后也处理已经受理的补充，沿用原轮次预算。
 - 停止或失败保留未开始的人工内容并暂停，取消工具待发。后台重启只恢复未执行人工项为暂停，配置失效或解密失败如实反馈；不自动重放已开始或交付未知内容。
 - 已接收补充按原运行及正文偏移参与历史、上下文、`read_session` 与 Markdown / HTML / JSON 导出。待发和交付未知项不冒充已发送历史，无法解密时标明内容缺失。
+- v0.8.5 起，流式 `metadata`、`done`、轮次状态及历史消息中的 `supplements[]` 在 `RECEIVED` 时可携带 `processPosition`。其中 `tools`、`segments`、`compactions` 分别记录接收前已有的工具、过程段和已完成压缩标识数量。`reasoningOffset` 和同级的正文偏移 `replyOffset` 均按 UTF-16 代码单元计数。首个新输出增量之前先下发接收状态，同批插话共享位置，仍属同一轮次。
 
 ### 3.5 记忆
 

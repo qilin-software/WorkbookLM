@@ -30,6 +30,10 @@ describe('工具活动折叠和真实结果', () => {
     fireEvent.click(screen.getByRole('button', { name: /读取笔记 本次读取/ }));
     expect(screen.queryByRole('button', { name: '查看资料 ↗' })).not.toBeInTheDocument();
     expect(screen.queryByText('不应展示')).not.toBeInTheDocument();
+    // 删除在插话之后，前一段已展开的资料链接也要同步撤下。
+    view.rerender(<ToolActivityGroup activities={[rows[0]]} allActivities={rows} onOpenMaterial={open} keepFlat />);
+    expect(screen.getByRole('button', { name: /读取笔记 本次读取/ })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.queryByRole('button', { name: '查看资料 ↗' })).not.toBeInTheDocument();
     const removed = readToolActivities([{ ...ended, sequence: 2, toolName: 'remove_wrong_question', outcome: 'REMOVED', sourceLink: 'drill-notebook://material/question/12' }]);
     view.rerender(<ToolActivityGroup activities={removed} onOpenMaterial={open} active />);
     fireEvent.click(screen.getByRole('button', { name: '查看原题 ↗' }));
@@ -231,6 +235,17 @@ describe('工具活动折叠和真实结果', () => {
     expect(screen.queryByRole('status')).toBeNull();
     expect(screen.getByRole('button', { name: '思考 第一步，第二步' })).toHaveAttribute('aria-expanded', 'false');
     expect(document.querySelector('.ai-step-body')).toBeNull();
+  });
+  it('思考移入工具步骤时保留手动选择，下一段思考独立展开', () => {
+    const view = render(<ToolActivityGroup activities={[]} active reasoning="先查资料" />);
+    const button = screen.getByRole('button', { name: '思考' });
+    fireEvent.click(button);
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    view.rerender(<ToolActivityGroup activities={[ended]} active reasoning="确认范围"
+      segments={[{ anchor: 0, text: '', reasoning: '先查资料', truncated: false }]} />);
+    expect(screen.getByRole('button', { name: '思考 先查资料' })).toBe(button);
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    expect(document.querySelector('.ai-step-body.is-live')).toHaveTextContent('确认范围');
   });
   it('只有一段思考时结束后直接显示「已思考」一行，不套摘要', () => {
     render(<ToolActivityGroup activities={[]} reasoning="先在草稿里想了几步" />);

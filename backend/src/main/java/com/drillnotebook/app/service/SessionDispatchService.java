@@ -252,12 +252,16 @@ public class SessionDispatchService {
         if(finishing&&batch.isEmpty())run.acceptingSteering=false;
         return batch;
     }
-    private synchronized void markSteering(Run run,List<SessionExecution.Supplement> batch,String state){
+    private synchronized void markSteering(Run run,List<SessionExecution.Supplement> batch,ChatSupplement.Position receivedAt){
         for(var item:batch){
             var row=pending.find(item.requestId());
             if(row==null||"RECEIVED".equals(row.state()))continue;
-            pending.state(item.requestId(),state);
-            if("RECEIVED".equals(state))receipts.state(item.requestId(),"COMPLETED");
+            if (receivedAt == null) pending.state(item.requestId(),"SENDING");
+            else {
+                var payload = new ChatMessageCipher.Encrypted(row.cipher(), row.meta());
+                pending.received(item.requestId(), cipher.withSupplementPosition(payload, receivedAt));
+                receipts.state(item.requestId(),"COMPLETED");
+            }
         }
         run.event("metadata",Map.of("requestId",run.receipt.requestId(),"sessionId",run.receipt.sessionId(),"supplements",supplementViews(run.receipt.requestId())));
     }
@@ -265,6 +269,8 @@ public class SessionDispatchService {
         var result=new ArrayList<Map<String,Object>>();
         for(var row:pending.supplements(parent)){
             var item=new LinkedHashMap<String,Object>();item.put("requestId",row.requestId());item.put("state",row.state());item.put("replyOffset",row.offset());
+            var position = ChatSupplement.readPosition(row.meta());
+            if (position != null) item.put("processPosition", position);
             try{
                 var body=pendingBody(row);item.put("userText",inputText(body));
                 if(body.get("input") instanceof Map<?,?> input&&input.get("attachments") instanceof List<?> attachments)
@@ -395,8 +401,8 @@ public class SessionDispatchService {
                 }
                 run.execution.steering=new SessionExecution.Steering(){
                     @Override public List<SessionExecution.Supplement> take(boolean finishing,int offset){return takeSteering(run,finishing,offset);}
-                    @Override public void sending(List<SessionExecution.Supplement> batch){markSteering(run,batch,"SENDING");}
-                    @Override public void received(List<SessionExecution.Supplement> batch){markSteering(run,batch,"RECEIVED");}
+                    @Override public void sending(List<SessionExecution.Supplement> batch){markSteering(run,batch,null);}
+                    @Override public void received(List<SessionExecution.Supplement> batch,ChatSupplement.Position position){markSteering(run,batch,position);}
                 };
                 run.execution.acceptedRequestId=run.receipt.requestId();
                 // Old clients can still own a regular turn. Wait for its real terminal state.
@@ -419,6 +425,11 @@ public class SessionDispatchService {
                 if(run.human&&event.containsKey("requestId"))synchronized(this){
                     var row=pending.find(run.receipt.requestId());
                     if(row!=null&&"PENDING".equals(row.state())){pending.state(run.receipt.requestId(),"CONSUMED");payloadCache.remove(run.receipt.requestId());}
+                }
+                // 重试受理时数据库已把原插话迁到本轮，首帧即恢复对应气泡。
+                if (run.body.get("retryOf") instanceof String && !run.metadata.containsKey("supplements")) {
+                    run.event("metadata", Map.of("requestId", run.receipt.requestId(), "sessionId", run.receipt.sessionId(),
+                            "supplements", supplementViews(run.receipt.requestId())));
                 }
                 run.event(event.containsKey("processSegments") ? "process"
                         : event.containsKey("toolActivities") ? "tool_activity" : "metadata",event);

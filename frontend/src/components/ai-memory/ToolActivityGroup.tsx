@@ -9,8 +9,12 @@ import { ContextCompactionStatus } from '../ai-session/ContextCompactionStatus';
 
 interface Props {
   activities: ToolActivity[];
-  /** 这一轮仍在生成：步骤逐行平铺并显示实时状态；结束后收成一行摘要。 */
+  /** 仅正在生成的最后一段显示实时状态。 */
   active?: boolean;
+  /** 插话之前的步骤也保持平铺，整轮完成后再折叠。 */
+  keepFlat?: boolean;
+  /** 后续步骤删除的资料，在前面各段也不再提供跳转。 */
+  allActivities?: ToolActivity[];
   /** 已结束步骤的思考与过渡说明，按 anchor 排在对应工具行之前。 */
   segments?: ProcessSegment[];
   /** 当前（最后）一次模型响应的思考。 */
@@ -68,7 +72,7 @@ function ThoughtBody({ id, text, live }: { id: string; text: string; live: boole
  * 一轮回答的过程：思考、过渡说明与工具调用按发生顺序各占一行。
  * 折叠选择与服务端快照分开保存，事件更新不会抢走用户正在看的详情。
  */
-export function ToolActivityGroup({ activities, active = false, segments = [], reasoning = '', answering = false,
+export function ToolActivityGroup({ activities, allActivities = activities, active = false, keepFlat = false, segments = [], reasoning = '', answering = false,
   showStatus = true, compactions = [], compacting = false, renderText, onDisclosure, onOpenSession, onOpenMaterial }: Props): JSX.Element | null {
   const id = useId();
   const historyOnMount = useRef(!active);
@@ -81,7 +85,8 @@ export function ToolActivityGroup({ activities, active = false, segments = [], r
   const warning = activities.some((row) => toolTone(row) === 'warning');
   const thinking = active && !answering && !running && reasoning.trim() !== '';
   // 步骤已收进过程、对应的工具行还没到：模型已决定调用工具，不再显示为等待模型。
-  const toolsPending = segments.some((segment) => segment.anchor >= activities.length);
+  const lastSequence = activities.at(-1)?.sequence ?? 0;
+  const toolsPending = segments.some((segment) => segment.anchor >= lastSequence);
   const statusText = !active || !showStatus ? null
     : runningTool ? `正在${TOOL_NAMES[runningTool.toolName]}…`
       : answering ? null : thinking ? '正在思考…' : toolsPending ? '正在调用工具…' : '正在等待模型响应…';
@@ -115,7 +120,6 @@ export function ToolActivityGroup({ activities, active = false, segments = [], r
     toolsPushed = index + 1;
     positions.push({ tools: toolsPushed, segments: segmentsPushed });
   });
-  const lastSequence = activities.length ? activities[activities.length - 1].sequence : -1;
   segments.filter((segment) => segment.anchor >= lastSequence).forEach(pushSegment);
 
   // 压缩标识按锚点插进已结束的步骤之间：锚点满足之后的步骤都排在它下面，当前响应的思考永远在最后。
@@ -147,7 +151,8 @@ export function ToolActivityGroup({ activities, active = false, segments = [], r
   flush(-1);
   baseSteps.forEach((step, at) => { entries.push({ kind: 'step', step }); flush(at); });
   flush(baseSteps.length - 1);
-  const finalThought: Step | null = reasoning.trim() ? { kind: 'thought', key: 'final', text: reasoning, live: thinking } : null;
+  // 当前思考转为工具前的步骤时沿用同一行，手动折叠只影响这一步。
+  const finalThought: Step | null = reasoning.trim() ? { kind: 'thought', key: `s${segments.length}-r`, text: reasoning, live: thinking } : null;
   if (finalThought) entries.push({ kind: 'step', step: finalThought });
   const steps: Step[] = finalThought ? [...baseSteps, finalThought] : baseSteps;
   const hasMarks = marks.length > 0;
@@ -157,7 +162,7 @@ export function ToolActivityGroup({ activities, active = false, segments = [], r
   const thoughts = steps.filter((step) => step.kind === 'thought').length;
   // 只有一段思考、没有工具：直接显示这一行，不再套一层摘要。只有压缩标识时同理：没有可折叠的步骤。
   const lone = !active && steps.length === 1 && steps[0].kind === 'thought' && !hasMarks;
-  const flat = active || lone || (hasMarks && steps.length === 0);
+  const flat = active || keepFlat || lone || (hasMarks && steps.length === 0);
   // 有压缩标识时默认展开：标识的位置只有在时间线里才看得见；用户手动收起后不再自动展开。
   const open = flat || (manualOpen ?? (hasMarks || (!historyOnMount.current && warning)));
 
@@ -172,7 +177,7 @@ export function ToolActivityGroup({ activities, active = false, segments = [], r
   const unknownDispatch = activities.some((row) => row.state === 'UNKNOWN' && ['create_session', 'send_message'].includes(row.toolName));
   const unknownMaterial = activities.some((row) => ['create_material', 'update_material'].includes(row.toolName) && (row.state === 'UNKNOWN' || row.outcome === 'UNAVAILABLE'));
   const unknownDeletion = activities.some(row => isDeletionTool(row.toolName) && (row.state === 'UNKNOWN' || row.outcome === 'UNAVAILABLE'));
-  const deletedLinks = new Set(activities.filter(row => row.toolName === 'delete_material' && row.state === 'FINISHED'
+  const deletedLinks = new Set(allActivities.filter(row => row.toolName === 'delete_material' && row.state === 'FINISHED'
     && ['DELETED', 'DUPLICATE'].includes(row.outcome)).map(row => row.sourceLink));
   const tone = warning ? 'warning' : activities.some((row) => toolTone(row) === 'success') ? 'success' : 'neutral';
   const summary = [thoughts ? `思考 ${thoughts} 次` : null, activities.length ? `${activities.length} 次工具调用` : null, totalDuration]

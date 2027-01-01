@@ -67,6 +67,11 @@ public class ChatPendingRepository {
             }return null;
         }); }catch(SQLException e){throw new IllegalStateException("待发送消息无法保存",e);}
     }
+    /** 接收状态和展示位置同时写入，重载历史时不会读到缺少位置的半条记录。 */
+    public void received(String id, ChatMessageCipher.Encrypted value) {
+        jdbc.update("UPDATE ai_chat_pending SET state='RECEIVED',payload_meta=?,payload_bytes=?,revision=revision+1 WHERE request_id=?",
+                value.meta(), bytes(value), id);
+    }
     public void state(String id,String state) {
         jdbc.update("UPDATE ai_chat_pending SET state=?,revision=revision+1,removed_at=CASE WHEN ?='REMOVED' THEN datetime('now') ELSE NULL END WHERE request_id=?",state,state,id);
         if("CONSUMED".equals(state))jdbc.update("UPDATE ai_chat_pending SET payload_cipher='',payload_meta='',payload_bytes=0 WHERE request_id=?",id);
@@ -88,9 +93,20 @@ public class ChatPendingRepository {
     public void purgeRemoved(){jdbc.update("UPDATE ai_chat_pending SET state='CONSUMED',payload_cipher='',payload_meta='',payload_bytes=0,revision=revision+1 WHERE state='REMOVED' AND removed_at < datetime('now','-10 seconds')");}
     public long storedBytes(){return jdbc.queryForObject("SELECT COALESCE(SUM(payload_bytes),0) FROM ai_chat_pending",Long.class);}
     private static long bytes(ChatMessageCipher.Encrypted v){return v.cipher().getBytes(StandardCharsets.UTF_8).length+v.meta().getBytes(StandardCharsets.UTF_8).length;}
+    // 任意待发项都可转为插话，提前给四个非负 int 及 JSON 字段名留位，确认后按实际字节计费。
+    private static final int POSITION_RESERVE = 128;
     private static void checkSpace(Connection c,String id,ChatMessageCipher.Encrypted value)throws SQLException {
-        try(var s=c.prepareStatement("SELECT COALESCE((SELECT SUM(payload_bytes) FROM ai_chat_pending WHERE state <> 'CONSUMED' AND request_id<>?),0),history_limit_bytes FROM ai_chat_storage WHERE id=1")) {
-            s.setString(1,id);try(var r=s.executeQuery()){if(r.next()&&r.getLong(1)+bytes(value)>Math.min(64L*1024*1024,r.getLong(2)))throw reject("QUEUE_STORAGE_FULL","待发及插话内容存储空间不足，请移除待发消息或清理历史");}
+        try (var s = c.prepareStatement("""
+                SELECT COALESCE((SELECT SUM(payload_bytes + CASE WHEN state IN ('RECEIVED','UNKNOWN') THEN 0 ELSE ? END)
+                    FROM ai_chat_pending WHERE state <> 'CONSUMED' AND request_id <> ?), 0),
+                    history_limit_bytes FROM ai_chat_storage WHERE id = 1
+                """)) {
+            s.setInt(1, POSITION_RESERVE);
+            s.setString(2, id);
+            try (var r = s.executeQuery()) {
+                if (r.next() && r.getLong(1) + bytes(value) + POSITION_RESERVE > Math.min(64L*1024*1024, r.getLong(2)))
+                    throw reject("QUEUE_STORAGE_FULL","待发及插话内容存储空间不足，请移除待发消息或清理历史");
+            }
         }
     }
     private static ChatTurnRejectException reject(String code,String message){return new ChatTurnRejectException(409,code,message,Map.of());}
