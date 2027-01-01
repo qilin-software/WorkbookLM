@@ -479,6 +479,8 @@ button, input, textarea, select { font: inherit; }
 .quiz-legend .repeat::before { background: transparent; border: 1px dashed var(--warn); }
 .quiz-page .quiz-nav-hint { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 16px; color: var(--muted); }
 .quiz-page .quiz-nav-hint span { white-space: nowrap; }
+.quiz-fill-hint, .quiz-layout:has(.quiz-fill-answer input:focus) .quiz-primary-hint { display: none; }
+.quiz-layout:has(.quiz-fill-answer input:focus) .quiz-fill-hint { display: inline; }
 .quiz-page .quiz-nav-hint kbd { padding: 1px 5px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; background: var(--panel-bg); font: inherit; }
 .quiz-leave-copy { margin: 0 0 8px; line-height: 1.7; }
 .quiz-leave-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

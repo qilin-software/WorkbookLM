@@ -1240,12 +1240,11 @@ export function AiAssistant(): JSX.Element {
     setExporting(true);
     try {
       const payload = await get<{ title: string; content: string; format: string }>(`/api/ai/sessions/${targetId}/export?format=${format}`);
-      const extension = format === 'json' ? 'json' : format;
       const result = await window.api.exportFile.save({
-        format: format === 'json' ? 'md' : format,
-        suggestedName: `${safeFileName(payload.title)}.${extension}`,
+        format,
+        suggestedName: `${safeFileName(payload.title)}.${format}`,
         content: payload.content,
-        html: format === 'html' ? payload.content : payload.content
+        html: format === 'html' ? payload.content : ''
       });
       if (!result.canceled) Message.success(`已导出到 ${result.path ?? '所选位置'}`);
     } catch (error) {

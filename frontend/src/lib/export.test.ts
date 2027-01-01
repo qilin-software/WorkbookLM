@@ -12,6 +12,18 @@ Object.defineProperty(SVGElement.prototype, 'getComputedTextLength', {
 });
 
 describe('export documents', () => {
+  it('按题库导入字段导出 JSON，保留空答案、分组和原文，排除错题统计与数据库标识', () => {
+    const fields = {
+      type: 'multiple' as const, title: '分组一', stem: '选出正确的选项\n**多选**',
+      options: [{ key: 'A', text: '甲' }, { key: 'B', text: '乙' }], answer: 'A,B',
+      analysis: '解析 "引号" 与 \\ 反斜杠', difficulty: 4, tags: ['测试'], chapter: '第一章', groupId: 'g1', orderInGroup: 1
+    };
+    const wrong = { ...fields, id: 1, bankId: 2, wrongCount: 3, errorRate: 0.6, attemptCount: 5 };
+    const fill = { type: 'fill' as const, stem: '填写 ____', options: [], answer: '' };
+    const doc = questionExportDocument('错题本', [wrong, { ...fill, id: 2, bankId: 2 }]);
+    expect(JSON.parse(JSON.stringify(doc.json))).toEqual({ questions: [fields, fill] });
+  });
+
   it('serializes selected questions with answers and escapes HTML', async () => {
     const questions: Question[] = [{ id: 1, bankId: 1, type: 'single', stem: '<script>alert(1)</script>', options: [{ key: 'A', text: '安全' }], answer: 'A', analysis: '解析', chapter: '安全', tags: ['HTML'], difficulty: 2 }];
     const document = questionExportDocument('题库', questions);
@@ -29,6 +41,7 @@ describe('export documents', () => {
       { id: 2, notebookId: 1, title: '第二页', content: { type: 'doc', content: [{ type: 'heading', attrs: { level: 3 }, content: [{ type: 'text', text: '内容二' }] }] } }
     ];
     const document = noteExportDocument('笔记', pages);
+    expect(document.json).toEqual({ title: '笔记', pages });
     expect(document.markdown).toContain('## 第一页');
     expect(document.markdown).toContain('内容一');
     expect(document.markdown).toContain('## 第二页');

@@ -19,11 +19,13 @@ export function ExportActions({ count, document }: ExportActionsProps): JSX.Elem
     setExporting(true);
     try {
       const value = await document();
-      const html = await buildStandaloneHtml(value);
+      const html = format === 'html' || format === 'pdf' ? await buildStandaloneHtml(value) : '';
+      const content = format === 'json' ? JSON.stringify(value.json, null, 2) + '\n'
+        : format === 'md' ? `# ${value.title}\n\n${value.markdown}\n` : html;
       const result = await window.api.exportFile.save({
         format,
         suggestedName: `${safeFileName(value.title)}.${format}`,
-        content: format === 'md' ? `# ${value.title}\n\n${value.markdown}\n` : html,
+        content,
         html
       });
       if (!result.canceled) Message.success(`已导出到 ${result.path ?? '所选位置'}`);
@@ -38,6 +40,7 @@ export function ExportActions({ count, document }: ExportActionsProps): JSX.Elem
     <span className="export-count">已选 {count} 项</span>
     <Select size="small" value={format} onChange={(value) => setFormat(value as ExportFormat)} style={{ width: 92 }}>
       <Select.Option value="md">Markdown</Select.Option>
+      <Select.Option value="json">JSON</Select.Option>
       <Select.Option value="html">HTML</Select.Option>
       <Select.Option value="pdf">PDF</Select.Option>
     </Select>

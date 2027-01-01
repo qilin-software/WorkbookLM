@@ -46,7 +46,7 @@ contextBridge.exposeInMainWorld('api', {
     pickDirectory: (): Promise<string | null> => ipcRenderer.invoke('dialog:pick-directory')
   },
   exportFile: {
-    save: (request: { format: 'md' | 'html' | 'pdf'; suggestedName: string; content: string; html: string }): Promise<{ canceled: boolean; path?: string }> => ipcRenderer.invoke('export:save', request)
+    save: (request: { format: 'md' | 'html' | 'pdf' | 'json'; suggestedName: string; content: string; html: string }): Promise<{ canceled: boolean; path?: string }> => ipcRenderer.invoke('export:save', request)
   },
   file: {
     pickFiles: (filters: { name: string; extensions: string[] }[]): Promise<Array<{ path: string; name: string; size: number }> | null> => ipcRenderer.invoke('dialog:pick-files', filters),

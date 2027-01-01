@@ -29,6 +29,7 @@ function boot({ ownsLock = true, automaticUpdate = false } = {}) {
   const windows = [];
   const handlers = new Map();
   const written = new Map();
+  const saveDialog = { options: null, result: { canceled: true } };
   const quitDialog = { answer: 1, shown: [] };
   const ready = deferred();
   const backendReady = deferred();
@@ -89,6 +90,7 @@ function boot({ ownsLock = true, automaticUpdate = false } = {}) {
         getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1920, height: 1040 } }) },
       session: { defaultSession: { webRequest: { onHeadersReceived() {}, onBeforeSendHeaders() {} } } },
       dialog: { showMessageBox() { calls.push('warning'); return warningClosed.promise; },
+        async showSaveDialog(_window, options) { saveDialog.options = options; return saveDialog.result; },
         showMessageBoxSync(_window, options) { quitDialog.shown.push(options); return quitDialog.answer; } },
     },
     'node:fs': { existsSync(file) { return written.has(file); }, readFileSync(file) { return written.get(file); },
@@ -123,7 +125,7 @@ function boot({ ownsLock = true, automaticUpdate = false } = {}) {
   // 模拟渲染进程调用：sender 即发起窗口，来源页面按受信入口处理。
   const entryUrl = new URL('../frontend/dist/index.html', import.meta.url).href;
   const invoke = (channel, sender, ...args) => handlers.get(channel)({ sender: sender.webContents, senderFrame: { url: entryUrl + '#/x' } }, ...args);
-  return { app, calls, windows, ready, backendReady, warningClosed, handle, invoke, written, quitDialog };
+  return { app, calls, windows, ready, backendReady, warningClosed, handle, invoke, written, quitDialog, saveDialog };
 }
 
 async function launch() {
@@ -135,6 +137,22 @@ async function launch() {
   assert.equal(harness.windows.length, 1);
   return harness;
 }
+
+test('JSON 导出使用独立文件类型，取消不写入，确认后直接保存原文', async () => {
+  const h = await launch();
+  const content = JSON.stringify({ questions: [{ type: 'fill', stem: '计算 2 + 2', answer: '4' }] });
+  const request = { format: 'json', suggestedName: '题库.json', content, html: '' };
+  const save = () => h.invoke('export:save', h.windows[0], request);
+  assert.equal((await save()).canceled, true);
+  assert.equal(h.saveDialog.options.defaultPath, request.suggestedName);
+  assert.equal(h.saveDialog.options.filters[0].name, 'JSON');
+  assert.deepEqual([...h.saveDialog.options.filters[0].extensions], ['json']);
+  assert.equal(h.written.has(request.suggestedName), false);
+  h.saveDialog.result = { canceled: false, filePath: request.suggestedName };
+  assert.equal((await save()).canceled, false);
+  assert.equal(h.written.get(request.suggestedName), content);
+  assert.equal(h.windows.length, 1);
+});
 
 test('便携路径先于锁，只有主实例在 ready 后启动一次后端', async () => {
   const h = boot();

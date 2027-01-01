@@ -624,6 +624,55 @@ async function startBankB() {
   await screen.findByText('第 1 / 2 题');
 }
 
+describe('填空题输入与提交', () => {
+  it('第一次回车结束编辑，松开再按一次才提交，长按不能自动提交或跳题', async () => {
+    renderPractice();
+    await startBankB();
+    await waitFor(() => expect(screen.getByTestId('route')).toHaveTextContent(/^\/quiz$/));
+    const input = screen.getByPlaceholderText('填写答案');
+    input.focus();
+    fireEvent.change(input, { target: { value: '16' } });
+    fireEvent.keyDown(input, { key: 'Enter', keyCode: 13 });
+    expect(input).not.toHaveFocus();
+    expect(input).toHaveValue('16');
+    fireEvent.keyDown(document.body, { key: 'Enter', repeat: true });
+    expect(postMock).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(document.body, { key: 'Enter' });
+    await waitFor(() => expect(input).toBeDisabled());
+    expect(postMock).toHaveBeenCalledTimes(2);
+    expect(postMock).toHaveBeenLastCalledWith('/api/quiz/sessions/9001/submit',
+      expect.objectContaining({ questionId: 201, userAnswer: '16' }));
+    fireEvent.keyDown(document.body, { key: 'Enter', repeat: true });
+    expect(screen.getByText('第 1 / 2 题')).toBeInTheDocument();
+    fireEvent.keyDown(document.body, { key: 'Enter' });
+    expect(screen.getByText('第 2 / 2 题')).toBeInTheDocument();
+  });
+
+  it('输入法确认、组合键和解答题换行保留编辑焦点，退出输入后尊重自定义提交键', async () => {
+    useUiStore.setState({ shortcutConfig: { ...defaultShortcutConfig(), quizSubmit: ['Ctrl+S'] } });
+    renderPractice();
+    await startBankB();
+    await waitFor(() => expect(screen.getByTestId('route')).toHaveTextContent(/^\/quiz$/));
+    const input = screen.getByPlaceholderText('填写答案');
+    input.focus();
+    fireEvent.change(input, { target: { value: '16' } });
+    for (const options of [{ isComposing: true }, { keyCode: 229 }, { shiftKey: true }]) {
+      fireEvent.keyDown(input, { key: 'Enter', ...options });
+      expect(input).toHaveFocus();
+    }
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(input).not.toHaveFocus();
+    fireEvent.keyDown(document.body, { key: 's', ctrlKey: true });
+    await waitFor(() => expect(input).toBeDisabled());
+    fireEvent.keyDown(document.body, { key: 'Enter' });
+    const essay = screen.getByPlaceholderText(/写下你的解答/);
+    essay.focus();
+    expect(fireEvent.keyDown(essay, { key: 'Enter' })).toBe(true);
+    expect(essay).toHaveFocus();
+    expect(postMock).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('刷题记忆曲线', () => {
   it('日历与计划保持单轮，手动错题再练可以设置多轮，均不改常规进度', async () => {
     writeSessionCurveConfig(DEFAULT_SESSION_CURVE_CONFIG, 'quiz');
