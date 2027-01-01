@@ -69,7 +69,9 @@ public class BankController {
             @SuppressWarnings("unchecked") List<Map<String, String>> options = (List<Map<String, String>>) body.getOrDefault("options", List.of());
             QuestionTypeRules.validate(type, answer, options);
             List<String> tags = body.get("tags") instanceof List<?> values ? values.stream().map(String::valueOf).map(String::trim).filter(value -> !value.isBlank()).toList() : List.of();
-            long questionId = questions.insert(id, type, stem, questions.optionsJson(options), answer, string(body, "analysis"), difficulty(body, "difficulty", 3), questions.tagsJson(tags), string(body, "chapter"), string(body, "groupId"), integerNullable(body, "orderInGroup"), null);
+            long questionId = questions.insert(id, type, string(body, "title"), stem, questions.optionsJson(options),
+                    answer, string(body, "analysis"), difficulty(body, "difficulty", 3), questions.tagsJson(tags),
+                    string(body, "chapter"), string(body, "groupId"), integerNullable(body, "orderInGroup"), null);
             return questions.findById(questionId).toMap(true);
         } catch (IllegalArgumentException error) { throw error; } catch (Exception error) { throw new IllegalArgumentException("题目保存失败: " + error.getMessage()); }
     }

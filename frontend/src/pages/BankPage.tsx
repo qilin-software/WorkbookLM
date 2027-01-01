@@ -33,7 +33,7 @@ function PageHeading({ onCreate, bank, onImported }: { onCreate: () => void; ban
         <p className="route-workspace__sr-only">导入、整理并进入练习</p>
         <p className="route-workspace__sr-only">导入 Markdown、JSON 或 PDF 题库，管理题目并进入练习。</p>
       </div>
-      <Space className="route-command-row__actions">
+      <Space wrap className="route-command-row__actions">
         {(['pdf', 'markdown', 'json'] as const).map(format => (
           <SmartImportButton key={format + bank?.id} bank={bank} format={format} onImported={onImported} />
         ))}
@@ -55,8 +55,7 @@ export function BankPage(): JSX.Element {
   const [newName, setNewName] = useState('');
   const [selectedQuestionIds, setSelectedQuestionIds] = useState<number[]>([]);
   const [hydratedBank, setHydratedBank] = useState<number | undefined>(undefined);
-  const [questionEditorVisible, setQuestionEditorVisible] = useState(false);
-  const [editingQuestion, setEditingQuestion] = useState<Question>();
+  const [editor, setEditor] = useState<{ question?: Question }>();
   const [renamingId, setRenamingId] = useState<number>();
   const [renameSurface, setRenameSurface] = useState<BankRenameSurface | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
@@ -109,6 +108,14 @@ export function BankPage(): JSX.Element {
     void queryClient.invalidateQueries({ queryKey: ['knowledge-questions', selectedId] });
     void queryClient.invalidateQueries({ queryKey: ['study-questions', selectedId] });
     void queryClient.invalidateQueries({ queryKey: ['quiz-questions', selectedId] });
+    void queryClient.invalidateQueries({ queryKey: ['wrong'] });
+  };
+
+  const onQuestionSaved = (saved: Question) => {
+    queryClient.setQueryData<Question[]>(['questions', saved.bankId], (previous) =>
+      previous?.map((item) => item.id === saved.id ? saved : item)
+    );
+    invalidate();
   };
 
   const createMutation = useMutation({
@@ -206,12 +213,13 @@ export function BankPage(): JSX.Element {
   const selectedQuestions = questions.filter((question) => selectedQuestionIds.includes(question.id));
   const allSelected = questions.length > 0 && selectedQuestionIds.length === questions.length;
   useEffect(() => { if (linkedBankId) setSelectedId(linkedBankId); }, [linkedBankId]);
+  const linkedQuestionAvailable = selectedId === linkedBankId && questions.some((q) => q.id === linkedQuestionId);
   useEffect(() => {
-    if (linkedQuestionId && selectedId === linkedBankId && questionsQuery.data?.some((q) => q.id === linkedQuestionId)) {
+    if (linkedQuestionId && linkedQuestionAvailable) {
       setSelectedQuestionIds([linkedQuestionId]);
       document.getElementById(`question-${linkedQuestionId}`)?.scrollIntoView?.({ block: 'center' });
     }
-  }, [linkedQuestionId, linkedBankId, selectedId, questionsQuery.data]);
+  }, [linkedQuestionId, linkedQuestionAvailable]);
   const contextQuestions = selectedQuestions.length ? selectedQuestions : questions;
   useRegisterPageContext({
     kind: 'bank', title: selectedBank?.name ?? '题库', route: '/banks', bankId: selectedBank?.id,
@@ -219,7 +227,7 @@ export function BankPage(): JSX.Element {
     markdown: selectedBank ? contextQuestions.slice(0, 20).map((q) =>
       `题目 #${q.id}\n${questionsToMarkdown([{ ...q, answer: undefined, analysis: undefined }])}`).join('\n\n')
       : (banksQuery.data ?? []).slice(0, 20).map((b) => `题库 #${b.id}：${b.name}`).join('\n')
-  }, !questionEditorVisible);
+  }, !editor);
 
   return (
     <main className="page route-workspace route-workspace--bank">
@@ -333,9 +341,9 @@ export function BankPage(): JSX.Element {
               )}
               {selectedBank && <Text type="secondary" className="content-context-header__hint route-workspace__sr-only">支持单选、多选、填空、判断和解答题，重复导入会自动跳过。双击标题可改名。</Text>}
             </div>
-            {selectedBank && <Space className="content-context-header__actions">
+            {selectedBank && <Space wrap className="content-context-header__actions">
               <ExportActions count={selectedQuestions.length} document={() => questionExportDocument(`${selectedBank.name} · 题库`, selectedQuestions)} />
-              <Button icon={<Plus size={15} />} onClick={() => { setEditingQuestion(undefined); setQuestionEditorVisible(true); }}>新建题目</Button>
+              <Button icon={<Plus size={15} />} onClick={() => setEditor({})}>新建题目</Button>
               <Button type="primary" onClick={() => navigate(selectedQuestionIds.length ? `/quiz?bankId=${selectedBank.id}&questionIds=${selectedQuestionIds.join(',')}&from=bank` : `/quiz?bankId=${selectedBank.id}`)}>开始练习</Button>
             </Space>}
           </div>
@@ -347,9 +355,27 @@ export function BankPage(): JSX.Element {
                 </div>
                 {questions.map((question) => (
                   <div id={`question-${question.id}`} className={`dense-content-row question-row ${selectedQuestionIds.includes(question.id) ? 'is-export-selected' : ''}`} key={question.id}>
-                    <div className="question-row-top">
-                      <div className="selection-line"><Checkbox aria-label={`选择题目：${question.stem}`} checked={selectedQuestionIds.includes(question.id)} onChange={(checked) => setSelectedQuestionIds((ids) => checked ? [...ids, question.id] : ids.filter((id) => id !== question.id))}><span className="route-workspace__sr-only">{`选择题目：${question.stem}`}</span></Checkbox><MarkdownContent className="question-stem" value={question.stem} /></div>
-                      <Space>{question.type !== 'essay' && !question.answer?.trim() && <Tag>待补答案</Tag>}<Tag color={questionTypeColor(question.type)}>{questionTypeLabel(question.type)}</Tag><Button type="text" size="mini" icon={<Edit3 size={14} />} onClick={() => { setEditingQuestion(question); setQuestionEditorVisible(true); }} aria-label="编辑题目" /><Popconfirm title="删除这道题？" onOk={() => deleteQuestionMutation.mutate(question.id)}><Button type="text" status="danger" size="mini" icon={<Trash2 size={14} />} aria-label="删除题目" /></Popconfirm></Space>
+                    <div className="selection-line question-row-top">
+                      <Checkbox
+                        aria-label={`选择题目：${question.title || question.stem}`}
+                        checked={selectedQuestionIds.includes(question.id)}
+                        onChange={(checked) => setSelectedQuestionIds((ids) => checked ? [...ids, question.id] : ids.filter((id) => id !== question.id))}
+                      >
+                        <span className="route-workspace__sr-only">{`选择题目：${question.title || question.stem}`}</span>
+                      </Checkbox>
+                      <div className="question-row-main">
+                        {question.title && <h3 className="question-title">{question.title}</h3>}
+                        <MarkdownContent className="question-stem" value={question.stem} />
+                      </div>
+                      <div className="question-row-actions">
+                        {question.type !== 'essay' && !question.answer?.trim() && <Tag>待补答案</Tag>}
+                        <Tag color={questionTypeColor(question.type)}>{questionTypeLabel(question.type)}</Tag>
+                        <Button type="text" size="small" icon={<Edit3 size={14} />} aria-label="编辑题目"
+                          onClick={() => setEditor({ question })}>编辑</Button>
+                        <Popconfirm title="删除这道题？" onOk={() => deleteQuestionMutation.mutate(question.id)}>
+                          <Button type="text" status="danger" size="small" icon={<Trash2 size={14} />} aria-label="删除题目" />
+                        </Popconfirm>
+                      </div>
                     </div>
                     <div className="question-options">{question.options.map((option) => <div className="question-option" key={option.key}><strong>{option.key}.</strong><MarkdownContent inline value={option.text} /></div>)}</div>
                     {question.chapter && <Text type="secondary">章节：{question.chapter}</Text>}
@@ -363,7 +389,7 @@ export function BankPage(): JSX.Element {
       <Modal title="新建题库" visible={createVisible} onCancel={() => setCreateVisible(false)} onOk={() => { if (!newName.trim()) { Message.warning('请输入题库名称'); return; } createMutation.mutate(); }} confirmLoading={createMutation.isPending} autoFocus={false}>
         <Input autoFocus placeholder="例如：Java 基础" value={newName} onChange={setNewName} onPressEnter={() => { if (newName.trim()) createMutation.mutate(); }} />
       </Modal>
-      {selectedId && <QuestionEditorModal bankId={selectedId} question={editingQuestion} visible={questionEditorVisible} onClose={() => setQuestionEditorVisible(false)} onSaved={invalidate} />}
+      {selectedId && editor && <QuestionEditorModal bankId={selectedId} question={editor.question} onClose={() => setEditor(undefined)} onSaved={onQuestionSaved} />}
     </main>
   );
 }

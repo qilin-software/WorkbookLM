@@ -53,7 +53,9 @@ public class QuestionImportService {
                     skipped++;
                     continue;
                 }
-                questions.insert(bankId, item.type(), item.stem(), questions.optionsJson(item.options()), item.answer(), item.analysis(), item.difficulty(), questions.tagsJson(item.tags()), item.chapter(), item.groupId(), item.orderInGroup(), hash);
+                questions.insert(bankId, item.type(), item.title(), item.stem(), questions.optionsJson(item.options()),
+                        item.answer(), item.analysis(), item.difficulty(), questions.tagsJson(item.tags()),
+                        item.chapter(), item.groupId(), item.orderInGroup(), hash);
                 imported++;
             } catch (Exception error) {
                 errors.add("第 " + (index + 1) + " 题：" + (error.getMessage() == null ? "导入失败" : error.getMessage()));

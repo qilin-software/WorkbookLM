@@ -56,17 +56,28 @@ public class QuestionRepository {
         return results.isEmpty() ? null : results.get(0);
     }
 
-    public long insert(long bankId, String type, String stem, String options, String answer, String analysis, int difficulty, String tags, String chapter, String groupId, Integer orderInGroup, String contentHash) {
+    public long insert(long bankId, String type, String title, String stem, String options, String answer,
+                       String analysis, int difficulty, String tags, String chapter, String groupId,
+                       Integer orderInGroup, String contentHash) {
         KeyHolder holder = new GeneratedKeyHolder();
         jdbc.update(connection -> {
             PreparedStatement statement = connection.prepareStatement("""
-                    INSERT INTO question(bank_id, type, stem, options, answer, analysis, difficulty, tags, chapter, group_id, order_in_group, content_hash)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    INSERT INTO question(bank_id, type, title, stem, options, answer, analysis, difficulty, tags, chapter, group_id, order_in_group, content_hash)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """, Statement.RETURN_GENERATED_KEYS);
-            statement.setLong(1, bankId); statement.setString(2, type); statement.setString(3, stem); statement.setString(4, options);
-            statement.setString(5, answer); statement.setString(6, analysis); statement.setInt(7, difficulty); statement.setString(8, tags);
-            statement.setString(9, chapter); statement.setString(10, groupId); if (orderInGroup == null) statement.setObject(11, null); else statement.setInt(11, orderInGroup);
-            statement.setString(12, contentHash);
+            statement.setLong(1, bankId);
+            statement.setString(2, type);
+            statement.setString(3, text(title));
+            statement.setString(4, stem);
+            statement.setString(5, options);
+            statement.setString(6, answer);
+            statement.setString(7, analysis);
+            statement.setInt(8, difficulty);
+            statement.setString(9, tags);
+            statement.setString(10, chapter);
+            statement.setString(11, groupId);
+            statement.setObject(12, orderInGroup);
+            statement.setString(13, contentHash);
             return statement;
         }, holder);
         Number key = holder.getKey();
@@ -92,6 +103,7 @@ public class QuestionRepository {
         // analysis-only edit must not normalize old answers or fill a previously unset difficulty.
         Map<String,Object> changed = new LinkedHashMap<>();
         if (body.get("type") != null) changed.put("type", type);
+        if (body.containsKey("title")) changed.put("title", text(body.get("title")));
         if (body.get("stem") != null) changed.put("stem", stem);
         if (body.get("options") != null) changed.put("options", options);
         if (body.get("answer") != null) changed.put("answer", answer);
@@ -166,6 +178,7 @@ public class QuestionRepository {
     static final String WRONG_MEMBERSHIP_SQL = """
                 LEFT JOIN (
                     SELECT question_id,
+                           COUNT(*) AS attempt_count,
                            SUM(CASE WHEN is_correct = 0 THEN 1 ELSE 0 END) AS wrong_count,
                            MAX(CASE WHEN is_correct = 0 THEN id END) AS last_wrong_id,
                            MAX(CASE WHEN is_correct = 0 THEN answered_at END) AS last_wrong_at

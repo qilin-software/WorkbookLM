@@ -93,6 +93,21 @@ class MaterialReadToolsTest {
         assertTrue(result.toString().contains("A. 选项")); assertTrue(result.toString().contains("答案：A"));
         assertTrue(result.toString().contains("解析：解析")); assertTrue(result.toString().contains("material/question/1"));
     }
+    @Test void editedQuestionTitleIsSearchableAndChangesTheVersion() {
+        var old = call("read_question_bank", "{\"questionId\":1}").path("items").get(0);
+        assertEquals("题目1", old.path("title").asText());
+        jdbc.update("UPDATE question SET title='二次方程' WHERE id=1");
+        var current = call("read_question_bank", "{\"questionId\":1}").path("items").get(0);
+        assertEquals("二次方程", current.path("title").asText());
+        assertTrue(current.path("text").asText().contains("题目1"));
+        assertNotEquals(old.path("updateVersion"), current.path("updateVersion"));
+        for (String type : List.of("question", "wrong")) {
+            var found = call("search_materials", "{\"type\":\"" + type + "\",\"query\":\"二次方程\"}");
+            assertEquals(1, found.path("items").size(), found.toString());
+            assertEquals("二次方程", found.path("items").get(0).path("title").asText());
+        }
+    }
+
     @Test void wrongBookUsesActualMembershipAndStatistics() {
         var result=call("read_wrong_questions","{}");
         assertEquals(1,result.path("items").size());

@@ -95,7 +95,7 @@ export function WrongPage(): JSX.Element {
   useRegisterPageContext(pageContext);
 
   const openPlanForRows = (items: WrongBookEntry[]): void => {
-    setPlanItems(items.map((row) => ({ resourceId: row.id, title: truncateTitle(row.stem || `题目 #${row.id}`) })));
+    setPlanItems(items.map((row) => ({ resourceId: row.id, title: truncateTitle(row.title || row.stem || `题目 #${row.id}`) })));
     setPlanVisible(true);
   };
 
@@ -155,7 +155,7 @@ export function WrongPage(): JSX.Element {
               pagination={false}
               rowSelection={{ type: 'checkbox', selectedRowKeys: selectedIds, onChange: (keys) => setSelectedIds(keys.map(Number)) }}
               columns={[
-                { title: '题目', dataIndex: 'stem', render: (stem: string) => <Typography.Text ellipsis={{ showTooltip: true }}>{markdownToPlainText(stem)}</Typography.Text> },
+                { title: '题目', dataIndex: 'stem', render: (stem: string, row: WrongBookEntry) => <Typography.Text ellipsis={{ showTooltip: true }}>{row.title && `${row.title} · `}{markdownToPlainText(stem)}</Typography.Text> },
                 { title: '类型', dataIndex: 'type', width: 90, render: (_: unknown, row: WrongBookEntry) => questionTypeLabel(row.type) },
                 { title: '章节', dataIndex: 'chapter', width: 130, render: (chapter?: string) => chapter || '未分类' },
                 {

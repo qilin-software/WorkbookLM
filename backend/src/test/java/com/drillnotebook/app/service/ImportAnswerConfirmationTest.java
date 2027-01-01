@@ -33,7 +33,7 @@ class ImportAnswerConfirmationTest {
         var previews = new ImportPreviewService(ai, banks, questions, null, parser, new QuestionImportService(questions, parser), null);
         try {
             String id = previews.start(bank, "json", "auto", """
-                    [{"type":"fill","stem":"甲"},{"type":"fill","stem":"乙"},
+                    [{"type":"fill","stem":"甲"},{"type":"fill","stem":"乙","title":"标题乙"},
                      {"type":"true_false","stem":"丙"},{"type":"fill","stem":"丁","answer":"原答案"}]
                     """, true, "generate");
             var state = previews.get(bank, id);
@@ -43,6 +43,8 @@ class ImportAnswerConfirmationTest {
             }
             assertEquals("ready", state.status(), state.message());
             assertEquals("参考一", state.items().get(0).suggestedAnswer());
+            assertEquals("标题乙", state.items().get(1).title());
+            assertTrue(state.items().get(1).detail().contains("乙"));
             assertEquals("", state.items().get(2).suggestedAnswer());
             verify(ai, times(3)).suggestImportAnswer(any());
             assertTrue(questions.findByBank(bank).isEmpty());
@@ -50,6 +52,7 @@ class ImportAnswerConfirmationTest {
             previews.confirm(bank, id, List.of(0, 1, 2, 3), List.of(1));
             var answers = questions.findByBank(bank).stream().collect(Collectors.toMap(q -> q.stem, q -> q.answer));
             assertEquals(Map.of("甲", "", "乙", "参考二", "丙", "", "丁", "原答案"), answers);
+            assertEquals("标题乙", questions.findByBank(bank).stream().filter(q -> q.stem.equals("乙")).findFirst().orElseThrow().title);
         } finally {
             previews.shutdown();
         }

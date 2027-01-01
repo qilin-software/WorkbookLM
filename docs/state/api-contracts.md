@@ -40,6 +40,10 @@
 | POST | `/banks/{id}/import/preview/{jobId}/cancel` | 取消并丢弃未确认预览 |
 | POST | `/banks/{id}/import/preview/{jobId}/confirm` | 提交非空 indices 数组，按预览序号选择入库；同一预览只消费一次 |
 
+题目列表、详情与新建接口支持可选的 `title`。题干 `stem` 必填，标题留空时各列表沿用题干。JSON 与 Markdown 的 YAML 头都接受 `title`。有标题的预览项用它作行标题，并将题干放入 `detail`。
+
+`PUT /questions/{id}` 对导入题与手工题执行相同的原地更新。请求可只带改动字段，服务端合并校验后返回完整题目。省略字段会保留原值，`title: null` 或空白字符串会清除标题，`answer: ""` 会清空答案。选择题改为其他题型时一并提交 `options: []` 和新答案。更新保留题目 ID、导入去重标识、原有作答与关联。
+
 ### 2.2 刷题与错题
 
 | 方法 | 路径 | 用途 |
@@ -48,6 +52,8 @@
 | POST | `/quiz/sessions/{sessionId}/submit` | 提交单题答案 |
 | GET | `/quiz/sessions/{sessionId}/summary` | 会话汇总 |
 | GET | `/quiz/wrong` | 错题列表（含错误次数 / 错误率） |
+
+练习会话可返回题目标题和题干，提交前不返回答案或解析。提交时读取当前题目的答案和解析，先前保存的作答结果保持不变。
 
 ### 2.3 复习与计划
 

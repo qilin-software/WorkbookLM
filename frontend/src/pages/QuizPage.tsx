@@ -453,7 +453,7 @@ export function QuizPage({ contextActive = true }: { contextActive?: boolean } =
     setPlanItems(
       items.map((item) => ({
         resourceId: item.id,
-        title: truncateTitle(item.stem || `题目 #${item.id}`)
+        title: truncateTitle(item.title || item.stem || `题目 #${item.id}`)
       }))
     );
     setPlanVisible(true);
@@ -534,10 +534,11 @@ export function QuizPage({ contextActive = true }: { contextActive?: boolean } =
       <div className="quiz-layout"><div className="quiz-card">
         <div className="quiz-progress"><span>第 {index + 1} / {curveQueue.length} 题</span>{currentEntry && currentEntry.attempt > 0 ? <Tag color="orange">第 {currentEntry.attempt + 1} 遍</Tag> : null}<Tag color={questionTypeColor(question.type)}>{questionTypeLabel(question.type)}</Tag></div>
         <div className="quiz-progress-track" aria-hidden="true"><div className="quiz-progress-fill" style={{ width: `${((index + 1) / Math.max(curveQueue.length, 1)) * 100}%` }} /></div>
+        {question.title && <h2 className="question-title">{question.title}</h2>}
         <div className="quiz-stem"><MarkdownContent value={question.stem} /></div>
         {(question.type === 'single' || question.type === 'multiple') && <div className="quiz-options">
           {question.options.map((option) => {
-            const isCorrect = result?.isCorrect != null && result.correctAnswer.split(',').some((key) => key.trim() === option.key);
+            const isCorrect = result?.isCorrect != null && result.correctAnswer.split(',').some((key) => key.trim().toUpperCase() === option.key.trim().toUpperCase());
             const isWrong = result?.isCorrect === false && selected.includes(option.key) && !isCorrect;
             return <button key={option.key} type="button" disabled={Boolean(result)} className={`quiz-option ${selected.includes(option.key) ? 'selected' : ''} ${result && isCorrect ? 'correct' : ''} ${isWrong ? 'wrong' : ''}`} onClick={() => choose(option.key)}>
               <span className="quiz-key">{option.key}</span><MarkdownContent inline value={option.text} />

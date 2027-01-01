@@ -54,7 +54,7 @@ export function AdvancedQuestionSelector({ questions, selectedIds, onChange, fil
 
   return <div className="advanced-selector">
     <div className="advanced-filters">
-      <Input allowClear placeholder="搜索题干、章节或标签" value={search} onChange={setSearch} />
+      <Input allowClear placeholder="搜索标题、题干、章节或标签" value={search} onChange={setSearch} />
       <Select mode="multiple" allowClear placeholder="题型" value={types} onChange={(value) => setTypes(value.map(String))}>
         <Select.Option value="single">单选题</Select.Option><Select.Option value="multiple">多选题</Select.Option><Select.Option value="fill">填空题</Select.Option><Select.Option value="true_false">判断题</Select.Option><Select.Option value="essay">解答题</Select.Option>
       </Select>
@@ -74,13 +74,15 @@ export function AdvancedQuestionSelector({ questions, selectedIds, onChange, fil
       <div className="selector-list">
         {filtered.length ? filtered.map((question) => <label className={`selector-question ${selectedIds.includes(question.id) ? 'selected' : ''}`} key={question.id}>
           <Checkbox checked={selectedIds.includes(question.id)} onChange={(checked) => onChange(checked ? [...selectedIds, question.id] : selectedIds.filter((id) => id !== question.id))} />
-          <span><span className="selector-question-title" title={markdownToPlainText(question.stem)}><MarkdownContent inline value={question.stem} /></span><span className="selector-question-meta">{questionTypeLabel(question.type)} · {question.chapter || '未分类'} {(question.tags ?? []).map((tag) => <Tag size="small" key={tag}>{tag}</Tag>)}</span></span>
+          <span><span className="selector-question-title" title={markdownToPlainText(question.stem)}>
+            {question.title && `${question.title} · `}<MarkdownContent inline value={question.stem} />
+          </span><span className="selector-question-meta">{questionTypeLabel(question.type)} · {question.chapter || '未分类'} {(question.tags ?? []).map((tag) => <Tag size="small" key={tag}>{tag}</Tag>)}</span></span>
         </label>) : <Empty description="没有匹配题目" />}
       </div>
       <div className="selector-order">
         <div className="selector-order-title">会话顺序</div>
         {selectedQuestions.map((question, index) => <div className="order-item" key={question.id}>
-          <span className="order-index">{index + 1}</span><span title={markdownToPlainText(question.stem)}><MarkdownContent inline value={question.stem} /></span>
+          <span className="order-index">{index + 1}</span><span title={markdownToPlainText(question.stem)}>{question.title || <MarkdownContent inline value={question.stem} />}</span>
           <Space size={2}><Button type="text" size="mini" icon={<ArrowUp size={13} />} disabled={index === 0} onClick={() => onChange(moveId(selectedIds, question.id, -1))} aria-label="上移" /><Button type="text" size="mini" icon={<ArrowDown size={13} />} disabled={index === selectedQuestions.length - 1} onClick={() => onChange(moveId(selectedIds, question.id, 1))} aria-label="下移" /></Space>
         </div>)}
       </div>

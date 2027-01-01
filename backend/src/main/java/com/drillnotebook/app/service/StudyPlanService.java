@@ -719,7 +719,7 @@ public class StudyPlanService {
             try {
                 if ("question".equals(rt)) {
                     QuestionRecord q = questions.findById(rid);
-                    row.put("title", truncate(q.stem == null ? string(c.get("title")) : q.stem, 80));
+                    row.put("title", truncate(q.displayTitle() == null ? string(c.get("title")) : q.displayTitle(), 80));
                     row.put("difficulty", q.difficulty == null ? 3 : q.difficulty);
                     row.put("tags", q.tags == null ? List.of() : q.tags);
                     row.put("chapter", q.chapter == null ? "" : q.chapter);
@@ -970,7 +970,7 @@ public class StudyPlanService {
             return switch (resourceType) {
                 case "question" -> {
                     QuestionRecord q = questions.findById(resourceId);
-                    yield truncate(q.stem == null ? "题目" : q.stem, TITLE_MAX);
+                    yield truncate(q.displayTitle() == null ? "题目" : q.displayTitle(), TITLE_MAX);
                 }
                 case "knowledge_point" -> {
                     KnowledgePointRecord p = points.findById(resourceId);

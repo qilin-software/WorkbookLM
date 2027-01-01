@@ -422,17 +422,38 @@ button, input, textarea, select { font: inherit; }
 .bank-rename-input { width: 100%; max-width: 100%; }
 .bank-rename-input-header { max-width: 420px; margin-bottom: 4px; }
 .bank-item-meta { margin-top: 4px; color: var(--muted); font-size: 12px; }
-.question-list { display: grid; gap: 12px; }
-.question-row { padding: 16px; border: 1px solid var(--line); border-radius: var(--radius-md); }
+/* 长代码或公式只在所属题目内滚动，不能撑宽整列并挤走其他题的操作。 */
+.question-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.question-row { min-width: 0; overflow-wrap: anywhere; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius-md); }
 .question-row.is-export-selected, .note-page-item.is-export-selected { border-color: var(--accent-border-2); background: var(--accent-soft-2); }
 .selection-toolbar { display: flex; align-items: center; min-height: 32px; padding: 6px 10px; border-radius: var(--radius-sm); background: var(--subtle-bg); }
 .selection-line { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
 .export-actions { flex-wrap: nowrap; padding: 4px 6px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--subtle-bg); }
 .export-count { color: var(--muted); font-size: 12px; white-space: nowrap; }
-.question-row-top { display: flex; justify-content: space-between; gap: 12px; }
-.question-stem { margin: 0; line-height: 1.65; white-space: pre-wrap; }
-.question-options { display: grid; gap: 7px; margin: 12px 0 0; color: var(--muted); font-size: 14px; }
+.question-row-top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px 10px; }
+.question-row-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px; }
+.question-row-main { min-width: 0; }
+.question-title { margin: 0 0 4px; font-size: 15px; font-weight: 600; color: var(--text-strong); overflow-wrap: anywhere; }
+.question-stem { margin: 0; line-height: 1.65; }
+.question-row .markdown-content { min-width: 0; overflow-x: auto; }
+.question-options { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; margin: 12px 0 0; color: var(--muted); font-size: 14px; }
 .question-option { display: flex; gap: 8px; }
+.question-option > strong { flex: none; max-width: 25%; }
+.arco-modal.question-editor { width: min(720px, calc(100vw - 32px)); }
+.question-editor .arco-modal-content { max-height: calc(100vh - 148px); overflow-y: auto; padding-block: 16px; }
+.question-editor .arco-form-item { margin-bottom: 14px; }
+.question-editor .form-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) 96px; }
+.question-editor .form-row .arco-form-item { margin-bottom: 0; }
+.question-editor-heading { display: grid; grid-template-columns: minmax(0, 1fr) 140px; gap: 12px; }
+.question-editor-options { display: grid; gap: 8px; width: 100%; }
+.question-editor-options > button { justify-self: start; }
+.question-editor-option { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: start; gap: 8px; }
+.question-editor-hint { color: var(--muted); font-size: 12px; margin-top: 4px; }
+@container bank-questions (max-width: 520px) {
+  .question-row-top { grid-template-columns: auto minmax(0, 1fr); }
+  .question-row-actions { grid-column: 2; grid-row: 1; }
+  .question-row-main { grid-column: 1 / -1; }
+}
 
 /* 刷题卡片 */
 .quiz-layout { width: 100%; max-width: 900px; margin: 0 auto; }
@@ -2063,7 +2084,11 @@ html[data-theme='dark'] .arco-tag {
 .content-context-header h2 { margin: 0; color: var(--text-strong); font-size: 24px; line-height: 1.25; letter-spacing: 0; }
 .content-context-header__hint { display: block; margin-top: 4px; }
 .content-context-header__actions { flex: 0 0 auto; align-self: center; flex-wrap: wrap; justify-content: flex-end; }
-.bank-question-body { min-width: 0; padding-top: 4px; }
+.route-workspace--bank { container: bank / inline-size; }
+.bank-question-body { min-width: 0; padding-top: 4px; container: bank-questions / inline-size; }
+.route-workspace--bank .route-command-row__actions,
+.bank-content .content-context-header__actions { max-width: 100%; row-gap: 8px; }
+.bank-panel-title { overflow-wrap: anywhere; }
 .bank-content { padding: 0 18px 18px; border: 0; border-radius: 0; background: transparent; }
 .bank-content .content-context-header { margin-inline: 0; padding-inline: 0; }
 /* 专注模式：隐藏 explorer（原 .note-layout.is-focus .panel 规则随结构变更失效） */
@@ -2125,6 +2150,14 @@ html[data-theme='dark'] .arco-tag {
   .content-context-header__actions { width: 100%; justify-content: flex-start; }
   .editor-canvas__header { flex-wrap: wrap; }
   .editor-canvas__title { width: 100%; max-width: none; }
+}
+
+/* 按导航栏之外的可用宽度折叠，避免双栏时导出和编辑操作互相遮挡。 */
+@container bank (max-width: 620px) {
+  .route-workspace__body.bank-workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: max-content 1fr; }
+  .bank-workspace .local-explorer { position: static; width: 100%; border-right: 0; border-bottom: 1px solid var(--line); }
+  .bank-workspace .local-explorer__list { max-height: 240px; }
+  .bank-content .content-context-header__actions { justify-content: flex-start; }
 }
 
 .question-jump-dialog__input { width: 100%; }

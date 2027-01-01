@@ -57,6 +57,25 @@ class DatabaseInitializerTest {
     }
 
     @Test
+    void upgradesV22WithoutTurningStemsIntoTitles() throws Exception {
+        var root = Files.createTempDirectory("drill-notebook-question-title");
+        var dataSource = Schema9Fixture.dataSource(root);
+        var jdbc = new JdbcTemplate(dataSource);
+        jdbc.execute("CREATE TABLE schema_version(version INTEGER NOT NULL)");
+        jdbc.update("INSERT INTO schema_version VALUES (22)");
+        jdbc.execute("CREATE TABLE question(id INTEGER PRIMARY KEY, bank_id INTEGER, stem TEXT, content_hash TEXT)");
+        jdbc.update("INSERT INTO question VALUES (42, 1, '原题干', 'original')");
+        var initializer = new DatabaseInitializer(dataSource, Schema9Fixture.resolver(root));
+        initializer.initialize();
+        initializer.initialize();
+        assertEquals(DatabaseInitializer.currentSchemaVersion(), jdbc.queryForObject("SELECT version FROM schema_version", Integer.class));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM question WHERE id=42 AND title IS NULL AND stem='原题干' AND content_hash='original'", Integer.class));
+        try (var files = Files.list(root.resolve("backups"))) {
+            assertEquals(1, files.filter(p -> p.getFileName().toString().contains("-from-v22-")).count());
+        }
+    }
+
+    @Test
     void upgradesVersionTwoAnswerRecordsIdempotently() throws Exception {
         var root = Files.createTempDirectory("drill-notebook-migration-test");
         SQLiteDataSource dataSource = new SQLiteDataSource();

@@ -297,11 +297,11 @@ class SessionContextUsageTest {
         jdbc.execute("ALTER TABLE ai_usage_attempt DROP COLUMN cache_read_included_in_input");
         jdbc.update("UPDATE schema_version SET version = 20");
         new DatabaseInitializer(source, Schema9Fixture.resolver(root)).initialize();
-        assertEquals(22, jdbc.queryForObject("SELECT version FROM schema_version", Integer.class));
+        assertEquals(DatabaseInitializer.currentSchemaVersion(), jdbc.queryForObject("SELECT version FROM schema_version", Integer.class));
         assertEquals(expected, cumulative());
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM ai_usage_attempt WHERE cache_read_included_in_input IS NULL", Integer.class));
         try (var backups = Files.list(root.resolve("backups"))) {
-            assertTrue(backups.anyMatch(path -> path.getFileName().toString().startsWith("pre-schema22-from-v20-")));
+            assertTrue(backups.anyMatch(path -> path.getFileName().toString().startsWith("pre-schema" + DatabaseInitializer.currentSchemaVersion() + "-from-v20-")));
         }
         new DatabaseInitializer(source, Schema9Fixture.resolver(root)).initialize();
         assertEquals(expected, cumulative(), "再次启动迁移幂等，不重复计量");
@@ -329,13 +329,13 @@ class SessionContextUsageTest {
         jdbc.update("UPDATE schema_version SET version=21");
 
         new DatabaseInitializer(source, Schema9Fixture.resolver(root)).initialize();
-        assertEquals(22, jdbc.queryForObject("SELECT version FROM schema_version", Integer.class));
+        assertEquals(DatabaseInitializer.currentSchemaVersion(), jdbc.queryForObject("SELECT version FROM schema_version", Integer.class));
         assertEquals(requests, jdbc.queryForList("SELECT * FROM ai_usage_attempt ORDER BY id"));
         assertEquals(daily, jdbc.queryForList("SELECT * FROM ai_usage_daily ORDER BY budget_date,target_fingerprint,purpose"));
         assertEquals(expected, cumulative());
         assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('ai_context_entry','ai_context_checkpoint','ai_context_compaction_lease')", Integer.class));
         try (var backups = Files.list(root.resolve("backups"))) {
-            assertTrue(backups.anyMatch(path -> path.getFileName().toString().startsWith("pre-schema22-from-v21-")));
+            assertTrue(backups.anyMatch(path -> path.getFileName().toString().startsWith("pre-schema" + DatabaseInitializer.currentSchemaVersion() + "-from-v21-")));
         }
         observe(operation, "openai", "CONTEXT_COMPACT", new UsageRepository.ActualUsage("provider", 100, 10, 50, 0, true));
         assertEquals(5100, number(cumulative(), "inputTokens"));

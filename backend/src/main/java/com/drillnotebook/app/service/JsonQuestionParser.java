@@ -24,6 +24,7 @@ import org.springframework.stereotype.Component;
  * <pre>
  * {
  *   "type": "single",
+ *   "title": "可选标题",
  *   "stem": "题干",
  *   "options": [{"key": "A", "text": "选项"}],
  *   "answer": "A",
@@ -146,7 +147,7 @@ public class JsonQuestionParser {
         Integer orderInGroup = parseInteger(node.path("orderInGroup"));
 
         return new MarkdownQuestionParser.ParsedQuestion(
-                type, stem, options, answer, analysis, difficulty, tags, chapter, groupId, orderInGroup);
+                type, text(node, "title"), stem, options, answer, analysis, difficulty, tags, chapter, groupId, orderInGroup);
     }
 
     private static List<Map<String, String>> parseOptions(JsonNode options, int ordinal) {

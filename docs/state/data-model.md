@@ -1,6 +1,6 @@
 # 数据模型
 
-当前 schema 版本：**22**。完整 DDL 以 `backend/src/main/resources/schema.sql` 为准；本文只记录已落地表、职责与关键约束，便于快速定位，不复制字段级定义。
+当前 schema 版本为 **23**。完整 DDL 以 `backend/src/main/resources/schema.sql` 为准。本文只记录已落地表、职责与关键约束。
 
 ## 1. 通用约定
 
@@ -15,7 +15,7 @@
 | 表 | 职责 | 关键约束 |
 |---|---|---|
 | `question_bank` | 题库 | — |
-| `question` | 题目 | `(bank_id, content_hash)` 唯一；题型、选项、答案、解析、标签、章节；v15 增加 `wrong_manual_after` 人工加入错题的真实作答基线 |
+| `question` | 题目 | `(bank_id, content_hash)` 唯一。可选标题 `title`、必填题干 `stem`、题型、选项、答案、解析、标签、章节、难度、分组。v15 增加 `wrong_manual_after` 人工加入错题的真实作答基线 |
 | `question_fts` | 题目全文检索 | FTS5，内容映射 `question` |
 | `knowledge_point` | 知识点 | `bank_id`、`category`、`heading_path`、`sort_index` |
 | `knowledge_point_question` | 知识点与题目关联 | `(knowledge_point_id, question_id)` 复合主键 |
@@ -161,6 +161,7 @@ v21 的 `cache_read_included_in_input` 为 1 / 0 / null：1 表示原输入已�
 - v20 新增 `ai_chat_retry_receipt` 与 `ai_chat_session.model_choice_revision`，会话选模复用 v18 两列。连接初始化优先为旧空选择匹配最近实际模型与供应商，无法唯一匹配则固定继承当前默认；已有选择不改写。升级沿用 APP_ROOT 升级前快照与未来版本拒绝逻辑。
 - v21 新增上述两列及 `idx_ai_usage_operation`。升级前在 APP_ROOT 的 backups/ 留快照；旧缓存口径仅在原始用量桶、次数、终态与日计费账本完整吻合时回填，同 target 指纹的核实结果可传播，冲突或缺账保持 null。旧请求没有组成摘要时不回放 / 重建正文，再次启动不重复迁移或累计。
 - v22 新增上述三个上下文表，`ContextSchemaMigration` 扩展 `ai_usage_attempt.purpose` 约束以允许 CONTEXT_COMPACT，保留原用量记录与索引。升级前快照仍在 APP_ROOT/backups；不伪造旧工具步骤、不把旧摘要转换为新检查点，重复启动不重复迁移或累计。
+- v23 在 `question` 增加可空的 `title TEXT`。升级前仍在 `APP_ROOT/backups/` 保存快照。旧题标题为 `NULL`，题干按原样保留。手动编辑沿用原 ID 和导入时的 `content_hash`，重复导入同一来源的原题仍会跳过。
 - `AiConnectionsStore` 在首次管理读取时幂等迁移旧 chat/import，保留密文与参数；旧表保留为迁移源，已迁移的用途写入统一走连接接口。全局预算不由模型参数迁移，不创建重复的每模型副本。
 - 旧备份缺列时按兼容路径读取；恢复流程在换库前做 staged 校验，换库后执行安全事务（重置记忆启用/同意指纹、推进 vault epoch 与会话 generation、处理 RUNNING turn 与活动 job）。
 - 修改表结构时同步更新本文与 `schema.sql`，并补迁移测试；数据模型属于状态文档，不写未落地的计划字段。

@@ -5,6 +5,10 @@ describe('AI context helpers', () => {
   it('formats questions and note custom nodes as Markdown', () => {
     const question = { id: 1, bankId: 2, type: 'single' as const, stem: '选择 $x$', options: [{ key: 'A', text: '正确' }], answer: 'A', analysis: '**原因**' };
     expect(questionsToMarkdown([question])).toContain('### 选择 $x$');
+    expect(questionsToMarkdown([{ ...question, title: '代数；基础' }])).toContain('\n> 标题：代数；基础\n');
+    expect(questionsToMarkdown([{ ...question, options: [
+      { key: '1', text: '4\n2. 这一行属于选项 1' }, { key: 'AA', text: '7' }
+    ] }])).toContain('1. 4\n    2. 这一行属于选项 1\nAA. 7');
     expect(notePageToMarkdown({ id: 1, notebookId: 1, title: '页', content: { type: 'doc', content: [{ type: 'mathBlock', attrs: { latex: 'E=mc^2' } }] } })).toContain('$$');
   });
 

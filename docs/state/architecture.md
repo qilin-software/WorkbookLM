@@ -97,7 +97,7 @@ AI 助手自 v0.8 起是独立系统窗口：主进程维护唯一的助手窗�
 | AI | 多供应商与模型、各会话独立选模与新会话继承、导入绑定、全局运行限制、多会话与加密历史、统一窗口管理 / 上下文压缩、长期记忆与工具活动 |
 | 知识点总结 | `knowledge_point_original` 双角色快照（original/summary）；`KnowledgePointSummaryService` + `AiService.summarizeKnowledgePoint` / `summarizeMarkdown`（v0.5） |
 
-当前 schema 22，完整 DDL 以 `backend/src/main/resources/schema.sql` 为准；表与迁移边界见 [data-model.md](data-model.md)。
+当前 schema 23，完整 DDL 以 `backend/src/main/resources/schema.sql` 为准。表与迁移边界见 [data-model.md](data-model.md)。
 
 ### 3.1 AI 连接、轮次与工具（v0.7.1）
 

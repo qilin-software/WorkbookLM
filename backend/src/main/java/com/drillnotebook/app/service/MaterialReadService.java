@@ -81,7 +81,7 @@ public class MaterialReadService {
                     if (!"current".equals(variant)) updateVersion = null;
                 } else {
                     content = text.question(row);
-                    row.put("title", clip(Objects.toString(row.get("stem"), ""), 200));
+                    row.put("title", clip(Objects.toString(row.getOrDefault("title", row.get("stem")), ""), 200));
                     row.keySet().removeAll(Set.of("stem", "options", "answer", "analysis"));
                 }
                 row.put("type", type); row.put("sourceLink", link(type, detailId));
