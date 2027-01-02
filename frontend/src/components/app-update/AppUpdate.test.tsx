@@ -44,6 +44,8 @@ const mountAbout = (): ReturnType<typeof render> => render(<AppUpdateProvider><A
 describe('关于与更新入口', () => {
   it('展示实际安装版、GitHub 图标、唯一更新内容入口与 Star 按钮', async () => {
     mountAbout(); await screen.findByText('v0.7.3');
+    expect(screen.getByRole('heading', { name: 'WorkbookLM' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'WorkbookLM' })).toBeInTheDocument();
     const home = screen.getByRole('button', { name: 'GitHub 主页' }); expect(home.querySelector('svg.lucide-github')).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: '更新内容' })).toHaveLength(1);
     fireEvent.click(home); expect(openExternal).toHaveBeenCalledWith('https://github.com/qilin-software/drill-notebook');

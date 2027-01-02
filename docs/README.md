@@ -1,4 +1,6 @@
-# 文档体系
+# WorkbookLM 文档
+
+**v0.8.5 起，Drill Notebook 更名为 WorkbookLM，图标换为蓝青色 W 卷页书。** 建议升级以使用多份练习续答、题目编辑和 AI 插话改进。升级前请阅读[预发行说明](release/v0.8.5-release-notes.md)，包括数据库备份和旧文件名兼容说明。
 
 本项目采用规范驱动开发（SDD）与敏捷纵向切片。文档按生命周期分成三类，各自只回答一个问题：
 
@@ -24,7 +26,7 @@ docs/
 └── archive/<version>/ 上一版本功能清单、施工文档与验收证据
 ```
 
-根目录 [README.md](../README.md) 保留项目入口，[AGENTS.md](../AGENTS.md) 保留代理规则入口，`MEMORY.md` 保留私人交接记忆。`docs/DESIGN.md` 与 `docs/features.md` 是全局文档，不放入 `docs/state/`。
+根目录 [README.md](../README.md) 保留项目入口，`AGENTS.md` 保留本地代理规则入口，`MEMORY.md` 保留私人交接记忆。`docs/DESIGN.md` 与 `docs/features.md` 是全局文档，不放入 `docs/state/`。
 
 ## 1. 状态文档
 
@@ -33,7 +35,7 @@ docs/
 | 文档 | 内容 |
 |---|---|
 | [state/architecture.md](state/architecture.md) | 项目架构、进程与模块边界、数据与便携约定 |
-| [state/v0.8.5-features.md](state/v0.8.5-features.md) | v0.8.5 开发中，支持编辑导入题、重启后续答和多轮练习切换 |
+| [state/v0.8.5-features.md](state/v0.8.5-features.md) | v0.8.5 更名换标、题库编辑、练习与背诵、JSON 导出、AI 插话及验收进度。可在本地打开[图标与启动预览](work/workbooklm-brand/icon-preview.html) |
 | [state/v0.8.3-features.md](state/v0.8.3-features.md) | v0.8.3 上下文管理与压缩（continuation-v3）、实时流式与过程折叠、缓存用量口径及 `test` 近期紧急修复（PR #82）已实现并通过工程验证 |
 | [state/v0.8.1-features.md](state/v0.8.1-features.md) | v0.8.1 功能与既有验证：失败重连、会话内对话跳转、助手模型选择持久化及页面适配 |
 | [state/data-model.md](state/data-model.md) | 当前数据库表与关键约束（schema 23），完整 DDL 以 `backend/src/main/resources/schema.sql` 为准 |
@@ -86,14 +88,16 @@ docs/
 | [reference/ai-retrieval.md](reference/ai-retrieval.md) | 笔记本混合检索：当前按需工具、兼容 API、schema v8、worker、授权、降级与索引维护 |
 | [reference/ai-summary.md](reference/ai-summary.md) | AI 总结知识点：双角色快照、REST API、前端交互 |
 | [reference/review-srs.md](reference/review-srs.md) | 间隔重复复习：配置、调度、今日队列、日历叠加 |
-| [reference/session-curve.md](reference/session-curve.md) | 会话内短周期记忆曲线与循环背诵 |
-| [reference/import-formats.md](reference/import-formats.md) | PDF / JSON 等导入格式 |
+| [reference/session-curve.md](reference/session-curve.md) | 刷题与背诵记忆曲线、分轮导航、保存与恢复 |
+| [reference/import-formats.md](reference/import-formats.md) | 题目导入、JSON 导出与回导 |
 | [reference/knowledge-point-import.md](reference/knowledge-point-import.md) | 知识点 Markdown 导入 |
 | [reference/quiz-markdown-flow.md](reference/quiz-markdown-flow.md) | 刷题 Markdown 解析与渲染 |
 
-`docs/release/v<版本>-release-notes.md` 保存各版发行记录。云端发布工作流和本地便携打包默认版本均为 [v0.8.4](release/v0.8.4-release-notes.md)。`v0.8.4-rc.1` 与 `v0.8.4` 共用同一份说明，正文缺失或空白时构建失败。手动触发默认只上传构建产物。v1.0 之前均为不保证稳定性的预发行版，工作流固定使用 Pre-release，不标记 Latest。实际发行以标签、GitHub Actions 与 Release 为准。
+`docs/release/v<版本>-release-notes.md` 保存各版发行记录。[云端预发行工作流](../.github/workflows/release-portable.yml)和[本地便携打包](../scripts/package-portable.ps1)默认版本均为 [v0.8.5](release/v0.8.5-release-notes.md)。`v0.8.5-rc.1` 与 `v0.8.5` 共用同一份说明，正文缺失或空白时构建失败。
 
-历史说明保留在原位，包括 [v0.8.3](release/v0.8.3-release-notes.md)、[v0.8.2](release/v0.8.2-release-notes.md)、[v0.8.1](release/v0.8.1-release-notes.md) 和 [v0.8.0](release/v0.8.0-release-notes.md)。
+推送 `v0.8.5` 标签时会创建 **WorkbookLM v0.8.5** 预发行版，手动触发默认只上传构建产物。ZIP 和 EXE 沿用旧文件名以兼容更新器。v1.0 之前工作流固定使用 Pre-release，不标记 Latest。实际发行以 [GitHub Releases](https://github.com/qilin-software/drill-notebook/releases) 的标签与附件为准。
+
+历史说明保留原有产品名，包括 [v0.8.4](release/v0.8.4-release-notes.md)、[v0.8.3](release/v0.8.3-release-notes.md)、[v0.8.2](release/v0.8.2-release-notes.md)、[v0.8.1](release/v0.8.1-release-notes.md) 和 [v0.8.0](release/v0.8.0-release-notes.md)。
 
 ## 5. 交接记忆
 

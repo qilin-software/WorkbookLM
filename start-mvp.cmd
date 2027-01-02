@@ -12,7 +12,7 @@ if %errorlevel%==0 (
 set "EXIT_CODE=%errorlevel%"
 if not "%EXIT_CODE%"=="0" (
   echo.
-  echo Drill Notebook failed to start. Exit code: %EXIT_CODE%
+  echo WorkbookLM failed to start. Exit code: %EXIT_CODE%
   pause
 )
 exit /b %EXIT_CODE%

@@ -408,7 +408,7 @@ fn run(context: &Context, recovery: bool, recovery_parent: u32) -> Result<()> {
 fn notify_failure(message: &str) {
     #[cfg(windows)] unsafe {
         #[link(name = "user32")] extern "system" { fn MessageBoxW(window: *mut std::ffi::c_void, text: *const u16, title: *const u16, flags: u32) -> i32; }
-        let title: Vec<u16> = "Drill Notebook 更新未完成\0".encode_utf16().collect();
+        let title: Vec<u16> = "WorkbookLM 更新未完成\0".encode_utf16().collect();
         let text: Vec<u16> = format!("更新未完成，已保留原程序、数据和恢复材料。\n请关闭软件后重新打开。\n\n{message}\0").encode_utf16().collect();
         MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), 0x10);
     }

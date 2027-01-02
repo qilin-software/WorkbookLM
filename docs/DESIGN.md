@@ -1,12 +1,12 @@
-# Drill Notebook Design System
+# WorkbookLM Design System
 
-This document extracts the existing visual system and defines the workspace
-primitives used by the Notebook and Question Bank redesign. It is a contract,
-not a request to restyle unrelated routes.
+This document describes the visual system and interaction patterns used by
+WorkbookLM. The product adopted this name and the folded-page book icon in
+[v0.8.5](release/v0.8.5-release-notes.md).
 
 ## 1. Atmosphere & Identity
 
-Drill Notebook is a quiet study workbench: operational, readable, and dense
+WorkbookLM is a quiet study workbench: operational, readable, and dense
 without feeling compressed. Its signature is a paper-like working canvas held
 by tonal side panes and whisper dividers. The interface should recede while the
 user reads, edits, compares, and selects study material. Notion contributes the
@@ -22,6 +22,19 @@ Primary personas:
   line lengths.
 - A user with low vision or reduced motor precision who needs visible focus,
   persistent selection controls, and non-disappearing commands.
+
+### Product name and icon
+
+Use **WorkbookLM** in the window title, sidebar, About panel and update prompts.
+Keep the capital W, L and M together on one line. The [primary icon](../resources/icon/icon.svg)
+has a dark navy spine, a white paper cover, and a blue-to-teal W. The lifted
+corner reveals two white strokes on a matching gradient. At 16, 20 and 24 px,
+use the [small master](../frontend/public/favicon.svg) with a heavier W and
+a single annotation stroke. The sidebar uses the 32 px version.
+
+After changing either master, run `npm run build:icons`. Check the PNG and ICO
+against the [offline preview](work/workbooklm-brand/icon-preview.html) on
+light and dark backgrounds.
 
 ## 2. Color
 
@@ -381,10 +394,11 @@ Spacing is based on 4px. The touched workspace uses:
   Actual defaults and validation ranges are maintained in
   [the API contract](state/api-contracts.md), not duplicated here.
 
-The completed designs and sketches are retained in
-[the v0.7.1 archive](archive/v0.7.1/README.md). They do not approve the
-future v0.8 sidebar redesign. The current release's accessibility and provider
-verification limits are recorded in [its release notes](release/v0.7.1-release-notes.md).
+The [v0.7.1 archive](archive/v0.7.1/README.md) retains the original sketches
+and [that release's verification limits](release/v0.7.1-release-notes.md).
+The assistant now runs in a separate window. After an interjection is accepted,
+keep earlier steps in place, render subsequent steps below the new message,
+and show the progress indicator only on the latest segment.
 
 ## 6. Motion & Interaction
 
@@ -393,11 +407,29 @@ verification limits are recorded in [its release notes](release/v0.7.1-release-n
 | Micro | 120-160ms | ease-out | Hover, focus, pressed feedback |
 | Existing Sider | 240-280ms | existing cubic-bezier | Preserved global navigation |
 
-- Animate only `transform`, `opacity`, and color where already established.
+- Keep workspace transitions to transforms, opacity, and established color states.
 - Do not animate workspace grid tracks, width, height, padding, or scroll
   position.
 - `prefers-reduced-motion: reduce` collapses non-essential transitions to 1ms.
 - Selection, rename, loading, and save states never rely on animation alone.
+
+### Startup and replay
+
+1. While the backend loads, the [blue-violet book](../resources/icon/startup.html)
+   turns one blue-to-cyan page every 900 ms. Keep the desktop visible around
+   the book. Shadows follow the pages. Avoid a rectangular backdrop, window
+   shadow or focus change.
+2. As soon as a usable screen is ready, remove the waiting book. If an update
+   is in progress, let the update controls take priority. On first entry to
+   the main workspace, draw the W, lift the corner and reveal the annotations.
+   After 1,090 ms, move the icon to the actual sidebar position over 460 ms.
+3. Once the icon lands, reveal the name from left to right over 660 ms. Clip
+   the blue and teal highlight to the letters and settle on the theme text
+   color. Preserve the system text color in high contrast. When the sidebar is
+   collapsed, end with the icon.
+4. A click, keystroke or scroll ends the intro. Hovering over the docked icon
+   replays its drawing once in place. The default-on intro preference controls
+   the one-time entrance. Reduced motion keeps the book and icon static.
 
 ## 7. Depth & Surface
 

@@ -1,6 +1,6 @@
 # 知识点导入格式说明
 
-本文档规定「背知识点」页 **导入 Markdown** 功能接受的输入格式，对应后端 `KnowledgePointImportService` / `AiService.parseKnowledgePointsFromText` 的实际解析逻辑。前端入口在「背知识点」页顶部「导入 Markdown」按钮。
+在 WorkbookLM 的「知识点」页选择知识库，点「导入 Markdown」，核对预览后确认写入。需要背诵时到「练习 → 背诵 → 背知识点」勾选章节或卡片。v0.8.5 的背诵只统计末级知识点，并支持[分轮跳转和后台续背](session-curve.md#45-常规练习进度保留与恢复)。
 
 ## 目录
 
@@ -15,6 +15,10 @@
 ---
 
 ## 1. 解析策略总览
+
+桌面端使用[导入预览接口](../state/api-contracts.md#21-题库)，`format` 为 `knowledge`。可选择「仅规则」「智能」或「AI」。使用模型前先核对连接并授权。「仅规则」只在本地处理。「智能」优先解析 Markdown 标题，无标题的有效正文可交给模型分段。长文按预算分块，失败或截断会报告错误。点击「确认导入」只写入所选条目，取消、过期均不会入库。
+
+以下流程描述保留的直接导入接口 `/api/knowledge-points/import/markdown`。
 
 ```
 用户上传 .md / .markdown / .txt
@@ -57,8 +61,6 @@ KnowledgePointImportService.importMarkdown(bankId, source)
 | `rules` | 走规则路径，未调 AI |
 | `ai-fallback` | 规则失败，由 AI 兜底解析成功 |
 
-桌面端使用题库的 `/import/preview` 接口，支持仅规则、智能和 AI 三种模式。使用 AI 前需核对并授权目标模型。长文按预算分块，截断或失败的分块会报告错误。确认所选条目后才写入；取消、过期不会入库。上面的直接导入接口保留给兼容调用。
-
 ---
 
 ## 2. 规则路径：Markdown 逐级切片
@@ -81,7 +83,7 @@ KnowledgePointImportService.importMarkdown(bankId, source)
 
 ### 3.1 触发条件
 
-规则路径抛 `IllegalArgumentException` 时自动触发，典型场景：
+直接导入接口在规则路径抛出 `IllegalArgumentException` 时尝试 AI 兜底。桌面预览则按用户所选模式和授权处理。常见的规则错误包括以下两种。
 
 - 原文没有任何 Markdown 标题（1-6 级）→ `未找到任何 Markdown 标题，请检查格式`
 - 整篇没有任何一张卡的正文非空 → `知识点内容不能为空：未找到任何正文`
@@ -109,13 +111,12 @@ KnowledgePointImportService.importMarkdown(bankId, source)
 
 ### 3.4 AI 不可用时的错误链与配置回退
 
-- **配置回退机制**：如果用户未单独配置「导入兜底」AI 模型，系统会自动回退使用「主模型」的 API Key 和 Endpoint，避免重复配置。
-- **错误链**：
+在「设置 → AI 连接」选择导入模型，也可跟随助手模型。未配置可用连接时，先检查相应模型的设置。
 
 | 情况 | 抛错 |
 |---|---|
-| 主模型与导入兜底均未配置 Key | `请先在设置中配置「主模型」或「导入兜底」AI API Key`（由 `AiService.requireConfig` 抛出） |
-| 主模型与导入兜底均未配置 Base URL | `请先在设置中配置「主模型」或「导入兜底」Base URL` |
+| 所用连接未配置 Key | 按提示到「设置 → AI 连接」补全对应模型的 API Key |
+| 所用连接未配置 Base URL | 按提示补全对应连接的 Base URL |
 | AI 调用 HTTP 非 2xx | `AI 服务请求失败（HTTP N）` |
 | AI 返回空内容 | `AI 服务返回内容为空` |
 | 规则失败 + AI 兜底也返回空列表 | `规则解析失败且 AI 兜底不可用：…` |
@@ -192,7 +193,7 @@ GC 算法。
 分类：Java
 ```
 
-原文没有任何标题，规则路径抛 `未找到任何 Markdown 标题，请检查格式`，自动转 AI 兜底。AI 收到原文后会返回类似：
+例文没有 Markdown 标题。在「智能」模式下授权使用模型后，可将正文整理为带标题的知识点。以下是可能的解析结果。
 
 ```json
 [
@@ -206,7 +207,7 @@ GC 算法。
 ]
 ```
 
-入库后 `strategy = "ai-fallback"`，`imported = 1`。
+在桌面端核对预览并确认后可导入这一条。旧的直接导入接口成功时会返回 `strategy = "ai-fallback"` 和 `imported = 1`。
 
 ---
 
@@ -227,7 +228,7 @@ GC 算法。
 
 ### 7.3 AI 兜底返回的 JSON 解析失败怎么办？
 
-`parseKnowledgePointsFromText` 会抛 `AI 解析知识点返回格式无效`，前端用 `Message.error` 展示。此时规则路径也已失败，整个导入流程终止，不会入库。
+在预览中检查失败的片段和已成功的条目。建议先添加 Markdown 标题，再用「仅规则」重试。没有可用条目时不会写入知识库。
 
 ### 7.4 导入的知识点会自动关联题目吗？
 
@@ -235,7 +236,7 @@ GC 算法。
 
 ### 7.5 重复导入同一份 Markdown 会去重吗？
 
-**不会**。知识点导入没有 hash 去重（这与题库导入不同）。重复导入会创建重复的知识点记录。请先删除旧知识点再重新导入，或在导入前手动清理。
+桌面预览按同一知识库中的标题、正文和祖先标题路径判重，重复项默认不勾选。确认保存时会再检查一次，避免与预览期间新增的记录重复。旧的直接导入接口不经过这一步。
 
 ### 7.6 标题层级很深会丢卡吗？
 

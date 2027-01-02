@@ -4,16 +4,20 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { clearPortableTemp, getPortablePaths, setupPortablePaths, type PortablePaths } from './paths';
 import { startBackend, stopBackend, type BackendHandle } from './java-bridge';
+import { createStartupLayer } from './startup-layer';
 import { PortableUpdateHost } from './update-host';
 
 let portablePaths: PortablePaths;
 let backend: BackendHandle | undefined;
+const backendAbort = new AbortController();
 // 启动更新先展示窗口；此时助手快捷键仍可能触发 API，不能让渲染进程缓存尚未就绪的备用地址。
 let settleBackendStartup: () => void;
 const backendStartup = new Promise<void>(resolve => { settleBackendStartup = resolve; });
 let updateHost: PortableUpdateHost | undefined;
 let updateQuit = false;
 let mainWindow: BrowserWindow | undefined;
+let startupWindow: BrowserWindow | undefined;
+let waitingForFirstScreen = true;
 let pendingActivation = false;
 /** AI 助手窗口：整个应用只有一个，关闭只是收起，随主窗口一起退出。 */
 let assistantWindow: BrowserWindow | undefined;
@@ -29,8 +33,9 @@ portablePaths = setupPortablePaths();
 const ownsSingleInstanceLock = app.requestSingleInstanceLock();
 
 function activateMainWindow(): void {
-  if (!mainWindow || mainWindow.isDestroyed()) {
-    // 后端仍在异步启动时，等主窗口创建后再兑现唤起请求。
+  if (quitting) return;
+  if (waitingForFirstScreen || !mainWindow || mainWindow.isDestroyed()) {
+    // 重复双击也等首屏就绪，避免提前露出空窗口。
     pendingActivation = true;
     return;
   }
@@ -38,6 +43,60 @@ function activateMainWindow(): void {
   if (mainWindow.isMinimized()) mainWindow.restore();
   if (!mainWindow.isVisible()) mainWindow.show();
   mainWindow.focus();
+}
+
+function closeStartupWindow(): void {
+  const window = startupWindow;
+  startupWindow = undefined;
+  if (window && !window.isDestroyed()) window.destroy();
+}
+
+/** 只在本地播放翻页，不使用主窗口的 preload，也不参与更新和助手的窗口通信。 */
+function showStartupWindow(): void {
+  try {
+    const offscreen = process.platform === 'win32';
+    const window = new BrowserWindow({
+      width: 192, height: 192, center: true, show: false,
+      transparent: true, backgroundColor: '#00000000', frame: false, hasShadow: false,
+      resizable: false, focusable: false, skipTaskbar: true,
+      webPreferences: {
+        offscreen, backgroundThrottling: false,
+        contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true
+      }
+    });
+    startupWindow = window;
+    window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    window.webContents.on('will-navigate', event => event.preventDefault());
+    const active = () => startupWindow === window && !window.isDestroyed() && !quitting;
+    if (offscreen) {
+      const { x, y, width, height } = window.getBounds();
+      const layer = createStartupLayer(screen.dipToScreenPoint({
+        x: Math.round(x + width / 2), y: Math.round(y + height / 2)
+      }));
+      window.once('closed', () => layer.close());
+      window.webContents.on('paint', (_event, _dirty, image) => {
+        if (!active()) return;
+        try {
+          layer.paint(image);
+        } catch (error) {
+          closeStartupWindow();
+          console.error('[startup] animation unavailable', error);
+        }
+      });
+    } else {
+      window.setIgnoreMouseEvents(true);
+      window.once('ready-to-show', () => {
+        if (active()) window.showInactive();
+      });
+    }
+    const file = path.join(__dirname, '..', 'resources', 'icon', 'startup.html');
+    void window.loadFile(file).catch(() => {
+      if (startupWindow === window) closeStartupWindow();
+    });
+  } catch (error) {
+    closeStartupWindow();
+    console.error('[startup] animation unavailable', error);
+  }
 }
 
 function rendererEntry(): string {
@@ -226,7 +285,7 @@ function confirmQuit(): boolean {
     defaultId: 0,
     cancelId: 0,
     noLink: true,
-    title: '退出 Drill Notebook',
+    title: '退出 WorkbookLM',
     message: running > 0 ? `仍有 ${running} 个会话正在回复` : `仍有 ${pending} 条消息等待发送`,
     detail: '退出后这些回复会中断，已生成的内容会保留；待发送的消息下次打开时保持暂停。'
   });
@@ -234,7 +293,9 @@ function confirmQuit(): boolean {
 }
 
 function createWindow(): void {
-  mainWindow = new BrowserWindow({
+  const created = new BrowserWindow({
+    title: 'WorkbookLM',
+    show: false,
     width: 1440,
     height: 920,
     minWidth: 600,
@@ -249,18 +310,54 @@ function createWindow(): void {
       webSecurity: true
     }
   });
+  mainWindow = created;
 
-  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  mainWindow.webContents.on('will-navigate', (event, url) => {
+  // Chromium 首次绘制可能只有底色。React 提交首屏、窗口可绘制后立刻交接，不等翻页结束。
+  let painted = false;
+  let confirmShown: ((shown: boolean) => void) | undefined;
+  const present = () => {
+    if (!waitingForFirstScreen || quitting || created.isDestroyed()) return;
+    waitingForFirstScreen = false;
+    clearTimeout(fallback);
+    created.show();
+    closeStartupWindow();
+    confirmShown?.(true);
+    if (pendingActivation) activateMainWindow();
+  };
+  // 预加载脚本异常或渲染进程未发出通知时，仍让用户可以操作和关闭主窗口。
+  const fallback = setTimeout(present, 10_000);
+  created.once('ready-to-show', () => {
+    painted = true;
+    if (confirmShown) present();
+  });
+  ipcMain.handle('app:first-screen', event => {
+    if (confirmShown || !waitingForFirstScreen || quitting || event.sender !== created.webContents || !trustedSender(event)) return false;
+    // 先收到首屏时，等原生窗口显示再应答，避免在隐藏窗口里播完开场。
+    return new Promise<boolean>(resolve => {
+      confirmShown = resolve;
+      if (painted) present();
+    });
+  });
+
+  created.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  created.webContents.on('will-navigate', (event, url) => {
     if (!isTrustedRendererUrl(url)) event.preventDefault();
   });
-  mainWindow.webContents.on('did-fail-load', (_event, code, description) => {
-    if (code === -3 || !updateHost?.awaitingBoot) return;
-    updateHost.failBoot(`新版本界面无法加载：${description}`);
+  const failStartup = (description: string) => {
+    if (quitting) return;
+    closeStartupWindow();
+    if (updateHost?.awaitingBoot) updateHost.failBoot(`新版本界面无法加载：${description}`);
+    else dialog.showErrorBox('WorkbookLM 启动失败', `无法载入主界面。\n${description}`);
     quitting = true;
     app.quit();
+  };
+  created.webContents.on('did-fail-load', (_event, code, description, _url, isMainFrame) => {
+    if (code !== -3 && isMainFrame && (waitingForFirstScreen || updateHost?.awaitingBoot)) failStartup(description);
   });
-  mainWindow.on('close', (event) => {
+  created.webContents.on('render-process-gone', (_event, details) => {
+    if (waitingForFirstScreen || updateHost?.awaitingBoot) failStartup(details.reason);
+  });
+  created.on('close', (event) => {
     if (quitting) return;
     if (!confirmQuit()) {
       event.preventDefault();
@@ -268,20 +365,21 @@ function createWindow(): void {
     }
     quitting = true;
   });
-  mainWindow.on('closed', () => {
+  created.on('closed', () => {
+    clearTimeout(fallback);
+    confirmShown?.(false);
     mainWindow = undefined;
     // 助手依赖主窗口提供当前页面与资料定位，不单独留下。
     quitting = true;
+    closeStartupWindow();
     if (assistantWindow && !assistantWindow.isDestroyed()) assistantWindow.close();
   });
 
   const entry = rendererEntry();
-  if (/^https?:\/\//.test(entry)) {
-    void mainWindow.loadURL(entry);
-  } else {
-    void mainWindow.loadFile(entry);
-  }
-  if (pendingActivation) activateMainWindow();
+  const load = /^https?:\/\//.test(entry) ? created.loadURL(entry) : created.loadFile(entry);
+  void load.catch(error => {
+    if (waitingForFirstScreen && error.code !== 'ERR_ABORTED') failStartup(error.message);
+  });
 }
 
 function isTrustedRendererUrl(url: string): boolean {
@@ -543,17 +641,20 @@ async function startPrimaryInstance(): Promise<void> {
     trusted: trustedSender,
     quitForUpdate: () => { updateQuit = true; quitting = true; app.quit(); }
   });
-  if (await updateHost.recoverIfNeeded()) return;
+  if (await updateHost.recoverIfNeeded() || quitting) return;
+  showStartupWindow();
   const updateBeforeWork = updateHost.bootingUpdate || updateHost.updater.getState().settings.automaticUpdate;
   if (updateBeforeWork) {
     updateHost.updater.setStartupBusy(true);
     createWindow();
-    if (await updateHost.updater.startup(updateHost.bootingUpdate)) return;
+    if (await updateHost.updater.startup(updateHost.bootingUpdate) || quitting) return;
   }
   try {
-    backend = await startBackend(portablePaths);
+    backend = await startBackend(portablePaths, backendAbort.signal);
   } catch (error) {
     settleBackendStartup!();
+    if (quitting) return;
+    closeStartupWindow();
     if (updateHost.awaitingBoot) {
       updateHost.failBoot(error instanceof Error ? error.message : String(error));
       quitting = true;
@@ -570,6 +671,7 @@ async function startPrimaryInstance(): Promise<void> {
     });
   }
   settleBackendStartup!();
+  if (quitting) return;
   if (!mainWindow) createWindow();
   if (backend) updateHost.backendReady();
 }
@@ -577,11 +679,17 @@ async function startPrimaryInstance(): Promise<void> {
 if (ownsSingleInstanceLock) {
   app.on('second-instance', activateMainWindow);
   app.on('window-all-closed', () => {
-    if (process.platform !== 'darwin') app.quit();
+    // 启动页可能在主窗口创建前加载失败或让位给后端告警。
+    if (process.platform !== 'darwin' && (quitting || !waitingForFirstScreen)) app.quit();
   });
   app.on('before-quit', () => {
+    if (waitingForFirstScreen) quitting = true;
+    closeStartupWindow();
     updateHost?.dispose();
-    if (!updateQuit) stopBackend(backend);
+    if (!updateQuit) {
+      backendAbort.abort();
+      stopBackend(backend);
+    }
     clearPortableTemp(getPortablePaths(portablePaths.root));
   });
   void startPrimaryInstance();

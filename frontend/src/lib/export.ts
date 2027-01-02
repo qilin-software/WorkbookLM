@@ -1,5 +1,6 @@
 import type { NotePage, Question } from './types';
 import { notePageToMarkdown, questionsToMarkdown } from './aiContext';
+import { PRODUCT_NAME } from './brand';
 import DOMPurify from 'dompurify';
 import mermaid from 'mermaid';
 import { renderMarkdownHtml } from '../components/markdown/MarkdownRenderer';
@@ -89,5 +90,5 @@ export function noteExportDocument(title: string, pages: NotePage[]): ExportDocu
 
 export function safeFileName(value: string): string {
   const normalized = value.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-').replace(/\s+/g, ' ').trim();
-  return normalized || 'drill-notebook-export';
+  return normalized || `${PRODUCT_NAME}-export`;
 }

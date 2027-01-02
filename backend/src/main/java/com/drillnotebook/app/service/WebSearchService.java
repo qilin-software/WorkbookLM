@@ -41,7 +41,7 @@ public class WebSearchService {
 
     public Map<String, Object> test(WebSearchSettings draft, boolean fetch) {
         WebResult result;
-        try { result = run(draft, fetch, "Drill Notebook GitHub", fetch ? List.of("https://example.com/") : List.of(), 2,
+        try { result = run(draft, fetch, "WorkbookLM GitHub", fetch ? List.of("https://example.com/") : List.of(), 2,
                 new WebRequestContext(20_000, null), null); }
         catch (WebFailure failure) { result = WebResult.failure(failure); }
         catch (RuntimeException failure) { result = WebResult.failure(new WebFailure(WebFailure.Code.UPSTREAM_ERROR)); }

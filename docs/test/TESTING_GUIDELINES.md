@@ -1,6 +1,6 @@
 # 测试编写与执行规范 (Testing Guidelines)
 
-本文档旨在统一 Drill Notebook 项目的前后端自动化测试标准与质量门禁，所有开发及测试人员均须严格遵守。
+本文档旨在统一 WorkbookLM 项目的前后端自动化测试标准与质量门禁，所有开发及测试人员均须严格遵守。
 
 ---
 
@@ -28,6 +28,7 @@
 * **测试原则**：
   - 单元测试：隔离数据库与外部服务，使用 Mockito 模拟 Repository / AI 外部依赖。
   - 边界测试：空文本、超长文本、特殊转义字符、非法 ID 等异常分支必须显式校验。
+  - 解析器回归测试使用仓库内的模拟材料，确保全新检出后也能运行。例如 `SmartQuestionParserTest` 用 `backend/src/test/resources/fixtures/pdf/cet-layout.txt` 检查题号和选项边界。若本地另有完整试卷，可用同一组断言再验证一次。
 
 ---
 
@@ -38,19 +39,25 @@
 从仓库根目录使用 PowerShell 7 执行：
 
 ```powershell
-# 门禁 1: 前端自动化测试全量运行
-npm test --prefix frontend
+# 前端自动化测试
+npm run test:frontend
 
-# 门禁 2: 前端 TypeScript 类型检查与生产构建
-npm run build --prefix frontend
+# 前端 TypeScript 类型检查与生产构建
+npm run build:frontend
 
-# 门禁 3: 后端单元与集成测试全量运行
+# 后端单元与集成测试
 npm run test:backend
 ```
 
 另外执行 `git diff --check` 检查差异格式。最新版本的已执行范围、测试数量和未验收项记录在 [QA_CHECKLIST.md](QA_CHECKLIST.md)，不能把“前端通过”写成“全端门禁通过”。
 
-Electron 主进程有改动时，执行 `npm run test:electron` 和 `npm run build:electron`。入口回归在内存中执行真实 `electron/main.ts`，隔离 Electron / 后端 API（覆盖单实例、主窗口最小尺寸半屏约束、窗口协作与更新宿主页，已接入根目录 `npm test`）。另用 `npm run test:electron:native` 在 Windows 桌面会话中验证原生单实例锁和窗口恢复：加载重构建后的真实入口 / 路径模块，使用独立工作区 `temp/` 和后端桩，结束后清理；不运行真实 Java 或发行打包。原生测试不并入默认无桌面测试流程。
+Electron 主进程有改动时，执行 `npm run build:electron` 和 `npm run test:electron`。测试在内存中执行真实的 `electron/main.ts` 和 `electron/startup-layer.ts`，隔离 Electron、Win32 和后端，覆盖单实例、首屏交接、离屏透明帧、DPI 变化、启动失败时释放资源、半屏窗口与更新宿主。另可用 `npm run test:electron:native` 在隔离的 Windows 桌面会话中验证原生单实例锁和窗口恢复。该测试使用后端桩并清理自己在 `temp/` 创建的材料。
+
+涉及品牌或启动行为时，按 [v0.8.5 桌面清单](QA_CHECKLIST.md#workbooklm-brand)区分三种证据。
+
+- 前端组件测试检查图标与名称的出现顺序、悬停、开关、折叠、首次显示与减少动态效果。
+- 隐藏窗口可确认真实离屏帧的透明度、Win32 位图、窗口样式和资源释放。主窗口显示不能等待当前翻页结束。
+- 实际桌面再确认无白底、整窗阴影、白闪或焦点抢占，缩放与主题切换正常。单独记录人工结果。
 
 跨平台说明：Windows 本地门禁通过 PowerShell 7 执行上述命令（后端使用 `mvnw.cmd`）；在 Linux / 无 `mvnw.cmd` 环境下可直接运行 `npm test --prefix frontend`、`npm run build --prefix frontend`、`npm run build:electron && npm run test:electron`，后端使用已安装的 `mvn -f backend/pom.xml test`。
 
@@ -58,17 +65,19 @@ Electron 主进程有改动时，执行 `npm run test:electron` 和 `npm run bui
 
 更新真实程序路径不能用普通 Electron `node:fs` 验证 `.asar` 的原始字节，必须覆盖生产使用的 `original-fs`；失败恢复需验证停机 SQLite、完整备份、健康提交后的编辑和防自动循环，不能只以文件复制或检查状态作为通过。QA 控制入口仅注入测试 ASAR，生产包必须无该入口。测试指令绑定具体进程，恢复后的同版本不能重放上次安装指令。
 
-发布配置有改动时，本地执行 `node --test --test-name-pattern='^(发布默认值|干净检出|云端后端|发布说明)' scripts/test-release-config.mjs`：检查发布配置检查与构建顺序、预装 Maven 和跳过测试执行的约定，以及发布说明按完整基础版本选择、缺失/空白时拒绝；不构建或生成模拟 ZIP。完整 `node --test scripts/test-release-config.mjs` 还包含假打包器 / ZIP 用例，通常在 GitHub Actions 执行；完整用例需先运行 `npm run build:electron`，提供夹具使用的发布元数据模块。
+发布配置有改动时，先执行 `npm run build:electron`，再运行 `node --test scripts/test-release-config.mjs` 和 `node scripts/test-trim-locales.mjs`。配置测试检查预发行渠道、默认版本、应用 ID、旧版更新器使用的 EXE 和 ZIP 名称、说明选择、启动资源和构建顺序。还会根据工作流生成默认版和候选版的模拟发行记录，交给更新器验证标题、版本、ZIP 与校验文件。Windows 专项还用打包夹具验证标签、候选版、缺失或空白说明、产物校验及失败路径。夹具复用编译后的发布元数据模块。
 
 当更新 helper、程序清单或 ZIP 发布结构改变时，本地也应运行完整发布配置专项，所有模拟包只写工作区 `temp/`。这类隔离工程验证不属于发布。写盘功能还需运行便携审计；`scripts/portable-audit.ps1 -RunScript scripts/test-app-update-desktop.mjs` 可监控完整应用更新专项，外部目录只采集名字 / 大小 / 时间等元数据，不读取用户内容或凭证。测试结果、既有告警与跳过项、工程验证和未人工验收的边界分别记录。
 
-前后端业务全量测试在本地作为发布前门禁，发布者应确认结果对应待发布提交，并在发布说明记录实际范围与未解决问题；云端不会自动验证本地测试是否执行。GitHub Actions 在 `npm ci` 后先编译 Electron 和发布元数据模块，再运行发布配置回归，随后进行前端类型检查与构建、Rust 更新助手及后端 Java 17 编译、打包和产物校验。后端使用 runner 预装 `mvn -DskipTests package` 跳过测试执行，本地全量测试仍用 wrapper。不得将取消云端重复测试描述为已修复某个测试失败；发现的业务缺陷仍需独立定位。公开发行产物在 GitHub Actions 上构建，本地更新专项使用隔离验证产物。
+[WorkbookLM CI](../../.github/workflows/ci.yml) 在分支推送和拉取请求上测试前端、Electron、后端与 Rust 更新助手。[Windows 预发行工作流](../../.github/workflows/release-portable.yml) 在 `npm ci` 后编译 Electron 并运行发布配置回归，随后构建前端、Rust 更新助手、JRE 和后端。后端使用 runner 预装的 Maven 及 Java 17 执行 `-DskipTests package`。打包时共用 `afterPack` 检查 Windows 原生翻页组件和图标，再生成程序清单、压缩包及校验文件。
+
+发布者应在本地对待发布提交运行前后端全量测试，记录实测范围与未解决问题。公开发行包由 GitHub Actions 构建。本地验证使用隔离目录，报告中区分本地打包结果、云端工作流结果和实际发布状态。
 
 ---
 
 ## 三、 测试编写准则
 
-1. **测试隔离性 (Isolation)**：每个测试用例必须独立运行，禁止依赖其他用例的执行顺序或残留状态。涉及界面状态记忆或练习进度持久化（`ui.viewState.v1`、`drill.{quiz,study,knowledge}.progress.v1` 等 `localStorage` 键）的前端单测须在 `beforeEach` / `afterEach` 清理存储。拖动类组件测试依赖 `frontend/src/test-setup.ts` 注入的 `PointerEvent` 最小实现。
+1. **测试隔离性 (Isolation)**：每个测试用例必须独立运行，禁止依赖其他用例的执行顺序或残留状态。涉及界面状态记忆或练习进度持久化（`ui.viewState.v1`、`ui.startupAnimation`、练习索引、每轮快照与独立草稿等键）的前端单测须在 `beforeEach` / `afterEach` 清理存储。拖动类组件测试依赖 `frontend/src/test-setup.ts` 注入的 `PointerEvent` 最小实现。
 2. **拒绝假通过 (No False Positives)**：禁止写只调用函数但不做任何断言（Assertion）的无效测试。
 3. **修复 Bug 先写测试 (Test-First Bug Fixing)**：
    - 收到 Bug 报告后，先编写一个能够稳定复现该问题的失败测试（Red Test）。

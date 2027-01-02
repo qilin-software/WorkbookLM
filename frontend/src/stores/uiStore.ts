@@ -8,6 +8,7 @@ export type ThemeMode = 'light' | 'dark' | 'system';
 export type OutlineSide = 'left' | 'right';
 
 const LS_THEME_MODE = 'ui.themeMode';
+const LS_STARTUP_ANIMATION = 'ui.startupAnimation';
 const LS_OUTLINE_SIDE = 'ui.outlineSide';
 export const LS_NOTEBOOK_PANELS_SWAPPED = 'ui.notebookPanelsSwapped';
 
@@ -35,6 +36,8 @@ interface UiState {
   setTheme: (theme: Theme) => void;
   setThemeMode: (mode: ThemeMode) => void;
   toggleTheme: () => void;
+  startupAnimation: boolean;
+  setStartupAnimation: (enabled: boolean) => void;
   shortcutConfig: ShortcutConfig;
   setShortcutConfig: (config: ShortcutConfig) => void;
   aiOpen: boolean;
@@ -132,6 +135,11 @@ export const useUiStore = create<UiState>((set) => ({
     writeThemeMode(theme);
     return { theme, themeMode: theme };
   }),
+  startupAnimation: readBoolPref(LS_STARTUP_ANIMATION, true),
+  setStartupAnimation: (enabled) => {
+    writeBoolPref(LS_STARTUP_ANIMATION, enabled);
+    set({ startupAnimation: enabled });
+  },
   shortcutConfig: readShortcutConfig(),
   setShortcutConfig: (config) => {
     const normalized = normalizeShortcutConfig(config);

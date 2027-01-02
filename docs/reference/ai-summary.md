@@ -1,6 +1,6 @@
 # 知识点 AI 总结功能说明
 
-本文档规定「背知识点」页 **AI 总结** 功能的数据模型、REST 接口与前端交互，对应后端 `KnowledgePointSummaryService` / `AiService.summarizeKnowledgePoint` / `AiService.summarizeMarkdown` / `KnowledgePointOriginalRepository` 的实际实现。前端入口在「背知识点」页顶部 **AI 总结** 按钮。
+在 WorkbookLM 的「知识点」页选择知识库，点顶部 **AI 总结**。这里可以整理原文、生成总结并切换阅读。需要按轮背诵或从后台继续时，使用「练习 → 背诵 → 背知识点」，详见[背诵流程](session-curve.md#43-背知识点练习--背诵--背知识点)。
 
 ## 目录
 
@@ -20,11 +20,11 @@
 
 | 操作 | 入口 | 语义 |
 |---|---|---|
-| **总结并导入** | `AiSummaryModal` 第一张卡片 | 用户选一份原始 `.md` / `.txt` → AI 总结成符合标准导入格式的 Markdown → 调 `importMarkdown` 入库。若当前题库已有知识点，前端弹 Popconfirm 确认覆盖。 |
+| **总结并导入** | `AiSummaryModal` 第一张卡片 | 选择 `.md` 或 `.txt`，由 AI 总结成知识点 Markdown，再由 `importMarkdown` 追加到当前知识库。已有内容时需先确认 |
 | **总结当前知识库** | `AiSummaryModal` 第二张卡片 | 对该 bank 全部**未总结**的知识点逐条：存原文 → AI 浓缩 → 更新 `content`。已总结的卡跳过。 |
 | **重新总结** | `AiSummaryModal` 第三张卡片 | 对该 bank 全部**已总结**的卡：取 `role=original` → AI 重新总结 → 更新 `content` 与 `role=summary`。未总结的卡跳过。 |
 
-总结完成后，列表视图右上角出现「显示原文 / 显示总结」切换按钮（仅当该 bank 至少有一张卡 `hasOriginal = true` 时）。单卡可点开全屏覆盖视图，内含总结/还原/重新总结/修改/删除按钮。
+总结完成后，可在卡片标题下方的标签栏切换「显示原文 / 显示总结」。点工作区右上角的「全屏」可查看单卡，使用总结、还原、重新总结、修改或删除等操作。
 
 ## 2. 数据模型
 
@@ -192,8 +192,8 @@ System prompt（`KNOWLEDGE_SUMMARIZE_IMPORT_V1`）：
 
 | 场景 | 行为 |
 |---|---|
-| 导入兜底模型未配置 | 自动无缝降级回退使用「主模型」配置（API Key + Base URL），无需用户重复配置两套相同的模型 Key。 |
-| AI 未配置（主模型与兜底均无 Key / Endpoint） | 后端 `AiService.requireConfig` 抛 `请先在设置中配置「主模型」或「导入兜底」AI API Key`，前端 `Message.error` |
+| 导入模型跟随助手 | 使用助手模型的连接。可在「设置 → AI 连接」为导入和总结单独指定模型 |
+| AI 连接缺少 Key 或 Base URL | 根据提示补全当前所用模型的配置 |
 | 单卡总结失败 | 计入 `errors`，记录服务端 error log，不中断其他卡片，已成功的总结不回滚 |
 | 「重新总结」时无原文 | 后端 412 `当前知识卡片还未总结，请先点击"总结"`，前端 tooltip 提示 |
 | `restore-original` 时无原文记录 | 后端 412 `无原文记录` |

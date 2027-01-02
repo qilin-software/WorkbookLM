@@ -55,7 +55,8 @@ function press(key: string, init?: KeyboardEventInit): void {
 
 beforeEach(() => {
   // store 为模块级单例，逐条用例复位到出厂状态
-  useUiStore.setState({ aiOpen: false, shortcutConfig: defaultShortcutConfig(), outlineSide: 'left', notebookPanelsSwapped: false });
+  useUiStore.setState({ aiOpen: false, shortcutConfig: defaultShortcutConfig(), outlineSide: 'left', notebookPanelsSwapped: false,
+    startupAnimation: useUiStore.getInitialState().startupAnimation });
   useUiStore.getState().setThemeMode('light');
   window.location.hash = '';
   vi.restoreAllMocks();
@@ -105,6 +106,18 @@ describe('SettingsPage 常规分区', () => {
     fireEvent.click(screen.getByRole('radio', { name: '深色' }));
     expect(useUiStore.getState().themeMode).toBe('dark');
     expect(useUiStore.getState().theme).toBe('dark');
+  });
+
+  it('开屏图标动画默认开启，可独立关闭和恢复', () => {
+    renderPage();
+    const toggle = within(shortcutRow('开屏图标动画')).getByRole('switch');
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(toggle);
+    expect(useUiStore.getState().startupAnimation).toBe(false);
+    expect(localStorage.getItem('ui.startupAnimation')).toBe('false');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    expect(localStorage.getItem('ui.startupAnimation')).toBe('true');
   });
 
   it('SET-3: 常规设置不再提供「打开 AI 助手」入口（顶栏入口已够用）', () => {

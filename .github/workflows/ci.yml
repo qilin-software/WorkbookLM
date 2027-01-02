@@ -1,4 +1,4 @@
-name: CI
+name: WorkbookLM CI
 
 on:
   push:
@@ -43,7 +43,7 @@ jobs:
       - name: Run Electron unit tests
         run: npm run test:electron
 
-      - name: Validate release configuration
+      - name: Validate portable release, branding and startup assets
         run: node --test scripts/test-release-config.mjs
 
       - name: Test locale trimming hook

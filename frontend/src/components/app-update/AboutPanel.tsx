@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react';
 import { Button, Input, Select, Switch, Tag } from '@arco-design/web-react';
 import { FileText, Github, RotateCw, Star } from 'lucide-react';
 import { BrandMark } from '../BrandMark';
+import { PRODUCT_NAME } from '../../lib/brand';
 import { pageContextRows, usePageContextSection } from '../PageContextProvider';
 import { updateAction, useAppUpdate } from './AppUpdateProvider';
 import type { UpdateSettings } from '../../../../electron/update-types';
 
 export const PROJECT_URL = 'https://github.com/qilin-software/drill-notebook';
+const supportMessage = `如果 ${PRODUCT_NAME} 对你有帮助，欢迎在 GitHub 点个 Star。`;
 export function openUpdateLink(url: string): void {
   if (!/^https:\/\//i.test(url)) return;
   if (window.api?.shell) updateAction(window.api.shell.openExternal(url));
@@ -43,7 +45,7 @@ export function AboutPanel(): JSX.Element {
         : state?.checkStatus === 'current' ? '当前已是最新版本' : '尚未检查更新';
   const intervalDraft = custom && hours !== String(settings?.intervalHours ?? 24);
   usePageContextSection('about', [
-    pageContextRows('Drill Notebook', [
+    pageContextRows(PRODUCT_NAME, [
       ['当前版本', state ? `v${state.currentVersion}` : api ? '正在读取版本…' : '开发预览'],
       ['运行模式', state?.development ? '开发模式' : undefined],
       ['更新检查', error ?? status],
@@ -57,13 +59,13 @@ export function AboutPanel(): JSX.Element {
       ['已跳过版本', state?.skippedVersion ? `v${state.skippedVersion}` : undefined],
       ['设置状态', disabled ? '当前不可修改' : '可以修改']
     ]),
-    '## 支持项目\n如果 Drill Notebook 对你有帮助，欢迎在 GitHub 点个 Star。'
+    `## 支持项目\n${supportMessage}`
   ].join('\n\n'), intervalDraft);
   return <div className="settings-tab-stack app-about" role="tabpanel" aria-label="关于">
     <section className="panel">
       <div className="panel-body about-product">
         <div className="about-product-heading">
-          <div className="about-brand"><BrandMark size={44} /><div><h2>Drill Notebook</h2>
+          <div className="about-brand"><BrandMark size={44} /><div><h2>{PRODUCT_NAME}</h2>
             <div className="about-version"><span>{state ? `v${state.currentVersion}` : api ? '正在读取版本…' : '开发预览'}</span>
               {state?.development ? <Tag size="small">开发模式</Tag> : state && (state.currentVersion.startsWith('0.') || state.currentVersion.includes('-')) ? <Tag size="small">预发行</Tag> : null}
             </div></div></div>
@@ -115,7 +117,7 @@ export function AboutPanel(): JSX.Element {
           <Button type="text" disabled={!api || saving} onClick={() => updateAction(api?.restoreReminder())}>恢复提醒</Button></div>}
       </div>
     </section>
-    <section className="panel"><div className="panel-body about-star"><div><h2>支持项目</h2><p>如果 Drill Notebook 对你有帮助，欢迎在 GitHub 点个 Star。</p></div>
+    <section className="panel"><div className="panel-body about-star"><div><h2>支持项目</h2><p>{supportMessage}</p></div>
       <Button icon={<Star size={16} />} onClick={() => openUpdateLink(PROJECT_URL)}>去 GitHub 点 Star</Button></div></section>
   </div>;
 }

@@ -108,6 +108,19 @@ class DataBackupServiceTest {
     }
 
     @Test
+    void workbookLmBackupsAndLegacyDrillBackupsCanCoexist() throws Exception {
+        String name = (String) service.createBackup(false).get("name");
+        assertThat(name).startsWith("WorkbookLM-backup-");
+        String legacy = name.replace("WorkbookLM-backup-", "drill-backup-");
+        Path backups = tempRoot.resolve("backups");
+        Files.copy(backups.resolve(name), backups.resolve(legacy));
+
+        assertThat(service.listBackups()).extracting(entry -> entry.get("name"))
+                .containsExactlyInAnyOrder(name, legacy);
+        assertThat(service.restoreBackup(legacy).get("staged")).isEqualTo(true);
+    }
+
+    @Test
     void retentionPrunesOldestBackups() throws Exception {
         service.saveConfig(new DataBackupService.BackupConfig("", 0, 2, false));
         List<String> names = new java.util.ArrayList<>();

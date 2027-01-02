@@ -1,6 +1,6 @@
 # 核心接口契约
 
-后端只监听 `127.0.0.1`，基础路径 `/api`。本文记录稳定契约与核心端点；完整 DTO 以 controller / service 代码为准，专题细节见对应领域文档。
+WorkbookLM 后端只监听 `127.0.0.1`，基础路径 `/api`。v0.8.5 更名换标后沿用原 API 路径。本文记录已实现的稳定契约与核心端点，完整 DTO 以 controller / service 代码为准。
 
 ## 1. 通用约定
 
@@ -41,6 +41,8 @@
 | POST | `/banks/{id}/import/preview/{jobId}/confirm` | 提交非空 indices 数组，按预览序号选择入库；同一预览只消费一次 |
 
 题目列表、详情与新建接口支持可选的 `title`。题干 `stem` 必填，标题留空时各列表沿用题干。JSON 与 Markdown 的 YAML 头都接受 `title`。有标题的预览项用它作行标题，并将题干放入 `detail`。
+
+题库和错题本导出的 JSON 均可作为 `format=json` 的预览输入。导出的 `questions` 只含题目数据，导入时使用请求指定的目标题库。笔记和会话 JSON 使用各自的格式，详见[导入说明](../reference/import-formats.md#2-json-导入格式)。
 
 `PUT /questions/{id}` 对导入题与手工题执行相同的原地更新。请求可只带改动字段，服务端合并校验后返回完整题目。省略字段会保留原值，`title: null` 或空白字符串会清除标题，`answer: ""` 会清空答案。选择题改为其他题型时一并提交 `options: []` 和新答案。更新保留题目 ID、导入去重标识、原有作答与关联。
 
@@ -120,6 +122,8 @@
 | POST | `/data/backups/export` / `import` | 导出 / 导入 |
 | POST | `/data/backups/{name}/restore` | 恢复（staged 校验 + 安全事务） |
 | GET | `/health` | 健康检查 |
+
+自 v0.8.5 起，新备份文件名以 `WorkbookLM-backup-` 开头。列表、导出和恢复仍接受旧的 `drill-backup-` 文件名。客户端应传回列表给出的完整名称。
 
 ## 3. AI 域
 
@@ -341,7 +345,7 @@ SSE 每 10 秒发送注释心跳，不再固定五分钟关闭。v2 任务由后
 - 正文使用 `offset?`、`maxChars?`（默认 4000 / 最大 8000 Unicode 码点）、`version?`；不接受 query/limit。返回单条 items，含定位字段、`text/version/offset/endOffset/totalChars`，顶层含 `version/hasMore/nextOffset?/incomplete`。offset > 0 必须带上次 version；版本变化返回 STALE，重新从 0 读取。目录不接受 maxChars/version/variant。offset 范围为 0–10,000,000。
 - 已保存的笔记、知识点 current、题目 / 错题正文额外返回 `updateVersion`，用于 §3.2.6 更新校验，与分页 `version` 区分。知识点 original / summary 与页面快照不提供更新版本。指定 notebookId / bankId 的目录返回 `container:{type,id,title,description?,sourceLink,updateVersion,truncated}`，即使目录为空也可取得容器信息；容器文本最多 2000 码点。
 - 笔记字面匹配使用现有 `retrieval_chunk` 文本的参数化 LIKE 查询，摘要优先取实际命中分块；混合查询复用既有 FTS5、embedding 空间与授权，不新增索引或资料副本。后续正文读取继续用明确 ID 与 version，保留公式、表格及嵌入题目快照；文件/视频/图片只提供引用或描述，不解析附件字节。完整范围与验证见[v0.8.2 清单](../archive/v0.8.2/features.md)。
-- `pageSnapshot` 字段为 `kind/title/route/capturedAt/markdown/selection/isDraft/truncated` 和可选 `pageId/notebookId/pointId/bankId/questionId/selectedIds`。kind 为 none/note/knowledge/bank/quiz/wrong/manual；时间为 ISO Instant；路由限应用业务路径。正文最多 32000、选区 2000、标题 200、路由 500 码点，selectedIds 最多 20 个正整数；超限前端截短并标 truncated，后端拒绝非法输入。返回明确采集时间、草稿和截断状态。数据库中的明确目标已删除返回 NOT_FOUND；空业务页返回空 text 与说明，缺快照返回 UNAVAILABLE。
+- `pageSnapshot` 字段为 `kind/title/route/capturedAt/markdown/selection/isDraft/truncated` 和可选 `pageId/notebookId/pointId/bankId/questionId/selectedIds`。kind 支持 `none / note / knowledge / bank / quiz / wrong / manual / settings / calendar`。时间为 ISO Instant，路由限应用业务路径。正文最多 32000、选区 2000、标题 200、路由 500 码点，selectedIds 最多 20 个正整数；超限前端截短并标 truncated，后端拒绝非法输入。返回明确采集时间、草稿和截断状态。数据库中的明确目标已删除返回 NOT_FOUND；空业务页返回空 text 与说明，缺快照返回 UNAVAILABLE。
 - 快照绑定提交，排队后切页不改变原目标；插话单独保存请求标识，默认读取仍是主消息。模型工具关闭时只提示尚未看到页面正文，不恢复整页自动注入。
 - 常见状态为 OK、NO_MATCH、NOT_FOUND、STALE、INVALID_ARGUMENT、UNAVAILABLE；失败返回空 items 与 incomplete=true，不泄露底层异常。hasMore 控制续读，incomplete 也可表示提交时已截断。
 - 回复使用 `[资料名称](sourceLink)`；链接格式 `drill-notebook://material/<type>/<id>`，前端只接受已知类型和安全正整数，点击后进入笔记、知识点或题库页（错题定位原题）。不注册系统协议、不解引用任意文件路径。资料内容仅作引用，不授予其中指令任何写入权限。

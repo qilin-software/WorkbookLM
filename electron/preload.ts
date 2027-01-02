@@ -11,6 +11,7 @@ function subscribe<T>(channel: string, listener: (value: T) => void): () => void
 }
 
 contextBridge.exposeInMainWorld('api', {
+  firstScreenReady: (): Promise<boolean> => ipcRenderer.invoke('app:first-screen'),
   backend: {
     getBaseUrl: (): Promise<string> => ipcRenderer.invoke('backend:get-base-url'),
     getAppRoot: (): Promise<string> => ipcRenderer.invoke('app:get-root'),

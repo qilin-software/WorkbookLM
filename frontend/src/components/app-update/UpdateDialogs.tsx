@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button, Modal, Spin, Tag } from '@arco-design/web-react';
 import { Check, ChevronDown, ExternalLink, LoaderCircle } from 'lucide-react';
 import { gt } from 'semver';
+import { PRODUCT_NAME } from '../../lib/brand';
 import type { AppUpdateState, AppUpdaterApi, NotesRange, UpdateNotes, UpdatePresentation } from '../../../../electron/update-types';
 import { MarkdownContent } from '../markdown/MarkdownRenderer';
 import { openUpdateLink, PROJECT_URL } from './AboutPanel';
@@ -118,7 +119,7 @@ export function UpdateProgressDialog({ state, api, presentation }: { state: AppU
   const stage = { downloading: '正在下载更新包', verifying: '正在校验更新包', preparing: '正在保存当前工作', blocked: '等待当前操作完成', restarting: '正在准备自动重启', failed: '更新未完成', idle: '下载已取消' }[progress.phase];
   const version = progress.version ?? presentation.version;
   const close = (): void => updateAction(api.closePresentation(presentation.id));
-  return <Modal visible className="app-update-dialog app-update-progress-dialog" title={failed ? '更新未完成' : '正在更新 Drill Notebook'}
+  return <Modal visible className="app-update-dialog app-update-progress-dialog" title={failed ? '更新未完成' : `正在更新 ${PRODUCT_NAME}`}
     style={{ width: 500, maxWidth: 'calc(100vw - 32px)' }} maskClosable={false} onCancel={close}
     footer={failed ? <div className="update-dialog-actions"><Button onClick={() => openUpdateLink(`${PROJECT_URL}/releases`)}>GitHub 原文</Button>
       <Button type="primary" disabled={!version || !state.installSupported} onClick={() => version && updateAction(api.install(version))}>重试更新</Button></div>

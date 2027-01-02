@@ -44,6 +44,8 @@ function Get-RagMonitoredSnapshot {
         (Join-Path $env:USERPROFILE '.cache\huggingface'),
         (Join-Path $env:USERPROFILE '.cache\fastembed'),
         (Join-Path $env:USERPROFILE '.fastembed_cache'),
+        (Join-Path $env:LOCALAPPDATA 'WorkbookLM'),
+        (Join-Path $env:APPDATA 'WorkbookLM'),
         (Join-Path $env:LOCALAPPDATA 'Drill Notebook'),
         (Join-Path $env:APPDATA 'Drill Notebook')
     )
@@ -55,13 +57,14 @@ function Get-RagMonitoredSnapshot {
             }
         }
     }
-    # 原始 %TEMP%（用户级，不受本进程覆盖影响）下以 fastembed/ort/drill-notebook 命名的条目
+    # 原始 %TEMP% 下的引擎及新旧产品名条目
     $userTemp = [Environment]::GetEnvironmentVariable('TEMP', 'User')
     $tempRoots = @($env:TEMP, $userTemp) | Where-Object { $_ } | Select-Object -Unique
     foreach ($t in $tempRoots) {
         if (Test-Path $t) {
             Get-ChildItem -LiteralPath $t -Force -ErrorAction SilentlyContinue | Where-Object {
-                $_.Name -like 'fastembed*' -or $_.Name -like 'ort*' -or $_.Name -like 'drill-notebook*' -or $_.Name -like 'tomcat*'
+                $_.Name -like 'fastembed*' -or $_.Name -like 'ort*' -or $_.Name -like 'drill-notebook*' -or
+                $_.Name -like 'WorkbookLM*' -or $_.Name -like 'tomcat*'
             } | ForEach-Object {
                 if ($_.PSIsContainer) {
                     Get-ChildItem -LiteralPath $_.FullName -Recurse -Force -File -ErrorAction SilentlyContinue | ForEach-Object {
@@ -78,6 +81,9 @@ function Get-RagMonitoredSnapshot {
 
 function Get-ForbiddenSnapshot {
     $targets = @(
+        (Join-Path $env:APPDATA 'WorkbookLM'),
+        (Join-Path $env:LOCALAPPDATA 'WorkbookLM'),
+        (Join-Path $env:USERPROFILE '.workbooklm*'),
         (Join-Path $env:APPDATA 'Drill Notebook'),
         (Join-Path $env:LOCALAPPDATA 'Drill Notebook'),
         (Join-Path $env:USERPROFILE '.drill-notebook'),
@@ -138,7 +144,7 @@ $ragLines = @(
     "AppRoot: $root",
     "AppRoot allowed runtime data: $($AppRootAllowed -join ', ')",
     "Workspace allowed build artifact: $($WorkspaceAllowed -join ', ')",
-    "RAG monitored roots (metadata only): %USERPROFILE%\.cache\huggingface, %USERPROFILE%\.cache\fastembed, %USERPROFILE%\.fastembed_cache, %LOCALAPPDATA%\Drill Notebook, %APPDATA%\Drill Notebook, %TEMP%\{fastembed,ort,drill-notebook,tomcat}*",
+    "RAG monitored roots (metadata only): %USERPROFILE%\.cache\huggingface, %USERPROFILE%\.cache\fastembed, %USERPROFILE%\.fastembed_cache, %LOCALAPPDATA%\{WorkbookLM,Drill Notebook}, %APPDATA%\{WorkbookLM,Drill Notebook}, %TEMP%\{fastembed,ort,drill-notebook,WorkbookLM,tomcat}*",
     "Before monitored files: $($ragBefore.Count)",
     "After monitored files: $($ragAfter.Count)",
     "Smoke exit: $runExit",

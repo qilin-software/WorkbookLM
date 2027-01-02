@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Empty, Input, Message, Modal, Popconfirm, Select, Spin, Switch, Tag, Typography } from '@arco-design/web-react';
 import { Download, FolderOpen, Trash2, Upload } from 'lucide-react';
 import { del, get, post, postForm, put } from '../lib/api';
+import { PRODUCT_NAME } from '../lib/brand';
 import { friendlyMessage } from '../lib/errors';
 import type { BackupConfig, BackupEntry, BackupStatus } from '../lib/types';
 import { pageContextRows, usePageContextSection } from './PageContextProvider';
@@ -119,7 +120,7 @@ export function DataManagementPanel(): JSX.Element {
         const stamp = new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '');
         const baseDir = directoryPicked.replace(/[\\/]+$/, '');
         const sep = baseDir.includes('\\') ? '\\' : '/';
-        return post<BackupEntry>('/api/data/backups/export', { targetPath: `${baseDir}${sep}drill-backup-${stamp}.zip` });
+        return post<BackupEntry>('/api/data/backups/export', { targetPath: `${baseDir}${sep}${PRODUCT_NAME}-backup-${stamp}.zip` });
       }
       // 浏览器环境无目录选择器：备份到默认备份目录
       const entry = await post<BackupEntry>('/api/data/backups', {});

@@ -3166,7 +3166,7 @@ public class AiService {
         StringBuilder builder = new StringBuilder();
         builder.append("---\n");
         builder.append("title: ").append(title.replace("\n", " ")).append('\n');
-        builder.append("source: Drill Notebook\n");
+        builder.append("source: WorkbookLM\n");
         builder.append("---\n\n");
         builder.append("# ").append(title).append("\n\n");
         for (Map<String, Object> message : messages) {

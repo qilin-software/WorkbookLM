@@ -1,6 +1,6 @@
 # 题库 Markdown 解析与渲染流程
 
-本文档记录项目中题库（quiz）相关的 Markdown 解析逻辑，涵盖前端渲染、序列化、评分和 AI 上下文注入。
+本文说明 WorkbookLM 如何渲染题目、导出 Markdown、判分，以及 AI 助手如何按需读取发送消息时的页面快照。
 
 ## 目录
 
@@ -28,7 +28,7 @@
      │
      └──→ 序列化路径（AI 上下文）
            questionsToMarkdown() / notePageToMarkdown()
-           └──→ pageContext.markdown  →  AI 助手 system prompt
+           └──→ pageContext.markdown → 本地页面快照 → read_current_page 按需读取
 ```
 
 **核心文件：**
@@ -42,6 +42,7 @@
 | `frontend/src/pages/BankPage.tsx` | 题库列表 |
 | `frontend/src/pages/WrongPage.tsx` | 错题本 |
 | `frontend/src/hooks/useRegisterPageContext.ts` | 注册 AI 上下文（防无限重渲染） |
+| `frontend/src/lib/pageSnapshot.ts` | 采集已登记的页面内容、选区和资料定位，限制快照长度 |
 
 ---
 
@@ -137,13 +138,16 @@ export function MarkdownContent({ value = '', className = '', inline = false }: 
 ### 3.1 题目 → Markdown（`questionsToMarkdown`）
 
 ```ts
-export function questionsToMarkdown(questions: Question[]): string
+export function questionsToMarkdown(questions: Question[] | null | undefined): string
 ```
 
 每题格式化为：
 
 ```markdown
 ### 题干内容
+
+> 题型：单选
+> 标题：本题可选标题
 
 A. 选项 A
 B. 选项 B
@@ -156,7 +160,7 @@ C. 选项 C
 解析内容（可含 Markdown 和 LaTeX）
 ```
 
-**空值省略规则：** `answer` 为空时整段 `**答案：**` 省略；`analysis` 为空时整段 `**解析：**` 省略（均走 `question.xxx ? ... : ''` 三元判空，非留空占位）。
+题型元数据可包含章节、标签和难度。有独立标题时，单独输出 `> 标题` 行。多行选项的续行缩进四个空格。解答题使用「参考答案」，没有答案或解析时省略相应段落。Markdown 可导回题库，结构化 JSON 的字段见[导入说明](import-formats.md#2-json-导入格式)。
 
 **空入参容错：** `questions` 为 `null`/`undefined`/空数组时直接返回空串 `''`，不抛错、不输出 `###`。
 
@@ -164,7 +168,7 @@ C. 选项 C
 
 ### 3.2 笔记内容 → Markdown（`notePageToMarkdown`）
 
-递归遍历 Tiptap JSON 节点树，按节点类型转换。**数据取值方式分两派**：`text` 取 `node.text` 字段；`codeBlock`/`mathInline`/`mathBlock`/`mermaidBlock`/`markdownBlock`/`heading` 等 atomic 节点取 `node.attrs` 字段；其余走 `childNodes()` 递归子节点。
+`notePageToMarkdown` 从 Tiptap JSON 的根节点递归生成 Markdown。段落、标题和代码块从子节点取得正文，标题层级、代码语言等格式来自 `attrs`。公式、图表、附件和已插入的题目直接读取节点属性。
 
 | 节点类型 | 输出格式 | 取值源 | 示例 |
 |----------|----------|--------|------|
@@ -181,6 +185,9 @@ C. 选项 C
 | `mermaidBlock` | `` ```mermaid\ncode\n``` `` | `attrs.code` |  |
 | `markdownBlock` | 直接输出原始 Markdown 内容 + `\n\n` | `attrs.markdown` |  |
 | `questionBlock` | 调用 `questionMarkdown()` 格式化 + `\n\n` | `attrs.snapshot`（Question 快照） |  |
+| `taskList` | 每项带 `- [x]` 或 `- [ ]` | 子项的 `attrs.checked` 和文本 | |
+| `table` | Markdown 表格，首行作表头，短行补空单元格 | 单元格的行内文本 | |
+| `videoBlock` / `fileBlock` | 视频标题与链接，或附件文件名 | `attrs.title`、`attrs.url`、`attrs.fileName` | |
 
 **未识别类型（`default` 分支）：** 不报错，递归 `nodeMarkdown` 拼接子节点输出。新增节点类型未在 switch 中登记时会被默认透传，不会让整个文档序列化失败。
 
@@ -224,11 +231,17 @@ export function normalizeAnswer(value: string | string[]): string
 ### 4.2 判分（`isAnswerCorrect`）
 
 ```ts
-export function isAnswerCorrect(type: 'single' | 'multiple', answer: string, expected: string): boolean
+export function isAnswerCorrect(type: QuestionType, answer: string, expected?: string | null): boolean | null
 ```
 
-- **单选题（single）**：忽略大小写和前后空格，直接比较。实现走 `answer.trim().toUpperCase() === expected.trim().toUpperCase()`——**用 `toUpperCase` 而非 `toLowerCase`**，与项目其他地方（如快捷键处理用 `toLowerCase`）方向相反，改这里时注意一致性
-- **多选题（multiple）**：双方都经过 `normalizeAnswer` 标准化后比较（无视顺序、去重、清空项）
+| 题型 | 前端比较方式 |
+|---|---|
+| 单选 | 去掉首尾空格，转成大写后比较 |
+| 多选 | 两边都用 `normalizeAnswer` 处理，忽略顺序、重复和空项 |
+| 填空 | 先做 Unicode NFKC 规范化，去掉首尾空白，合并连续空白并转为小写 |
+| 判断 | 将 true、1、对、是、正确等写法归为真，将 false、0、错、否、错误等写法归为假 |
+
+客观题的标准答案为空时返回 `null`，已提交的作答记为「未判分」。解答题走独立评分流程。正式练习的判分与记录以[提交接口](../state/api-contracts.md#22-刷题与错题)为准。
 
 ---
 
@@ -236,64 +249,25 @@ export function isAnswerCorrect(type: 'single' | 'multiple', answer: string, exp
 
 ### 5.1 上下文注册流程
 
-```
-页面组件 (QuizPage / BankPage / WrongPage / NotebookPage)
-     │
-     ├── 构建 pageContext 对象
-     │     { kind, title, markdown, route, ... }
-     │
-     ├── useRegisterPageContext(pageContext)
-     │     │
-     │     ├── contextKey() 序列化为分隔符拼接的字符串
-     │     ├── useMemo 对比 key 是否变化
-     │     └── useEffect 写入 Zustand store（防无限重渲染）
-     │
-     └── AiAssistant 读取 pageContext.markdown
-           └── 注入 system prompt:
-               "你是学习助手。请结合以下当前页面上下文回答，
-                必要时用 Markdown 与 LaTeX。\n\n${contextMarkdown}"
-```
+1. 主窗口把页面允许读取的内容整理成 `AiPageContext`，用 `useRegisterPageContext` 注册。应用只记录业务页面内能在已登记正文中找到的选区。
+2. 发送提问、排队或插话时，`capturePageSnapshot` 把当时的内容、选区、时间和资料位置一并交给本地后端。随后切换页面不会改变已提交的快照。
+3. 模型最初收到页面定位提示。启用工具且模型支持工具调用时，可用 `read_current_page` 读取本轮提问的快照。要读取同一轮里已接收的插话快照，需要指定对应的 `requestId`。
 
 ### 5.2 各页面上下文内容
 
-| 页面 | `kind` | `markdown` 来源 |
-|------|--------|------------------|
-| 刷题页 | `quiz` | `questionsToMarkdown([当前题目])`，含正确答案和解析 |
-| 题库页 | `bank` | `questionsToMarkdown(当前题库所有题目)` |
-| 错题本 | `wrong` | `questionsToMarkdown(所有错题)` |
-| 笔记本 | `note` | `notePageToMarkdown(page.content)` |
-| 未绑定 | `none` | 空（用户可手动提问） |
+| 页面 | `kind` | 登记内容 |
+|---|---|---|
+| 刷题页 | `quiz` | 当前题目。提交前省略答案和解析，取得判分结果后才加入可用的答案与解析 |
+| 题库列表 | `bank` | 优先取勾选题目，未勾选时用列表，最多 20 题，省略答案与解析。未选题库时列出前 20 个题库名称和编号 |
+| 新建或编辑题目 | `bank` | 当前草稿，含标题、题面、选项、答案、解析、章节、标签与难度。编辑期间暂停登记题库列表 |
+| 错题本 | `wrong` | 优先取勾选项，最多 20 题，包含作答次数与错误次数，省略答案与解析 |
+| 笔记本 | `note` | 用 `notePageToMarkdown` 转换当前页面，优先使用当前草稿，标记是否有未保存的改动 |
 
-**AiAssistant 上下文开关与预览截断：**
-- `usePageContext` 复选框（默认勾选）控制是否注入上下文；取消勾选则 `contextMarkdown` 置空，system 消息省略
-- 上下文卡片预览框对 `contextMarkdown` 截断至 480 字符，超长显示 `…`——但注入 system prompt 的仍是全文，截断仅作用于 UI 预览
-- `pageContext.kind === 'none'` 时标题区显示「未绑定页面（可手动提问）」
+快照正文上限为 32,000 个 Unicode 码点，选区上限为 2,000 个，所选条目最多 20 个。截短时标记 `truncated`。这里的限制适用于页面快照。模型还可以通过独立启用的资料工具按题号读取已保存的题目，具体范围见[学习资料读取工具](../state/api-contracts.md#324-学习资料读取工具v073v082-接入笔记混合检索)。
 
 ### 5.3 防无限重渲染
 
-`useRegisterPageContext` 通过 `contextKey()` 生成一个序列化键，只有键实际变化时才写入 Zustand store：
-
-```ts
-function contextKey(context: AiPageContext): string {
-  return [
-    context.kind,
-    context.title,
-    context.markdown,
-    context.route ?? '',
-    context.notePageId ?? '',
-    context.notebookId ?? '',
-    context.questionId ?? ''
-  ].join('\u0001');
-}
-```
-
-**双保险防重渲染：**
-1. `useMemo` 算 key，依赖上述 7 项（含 `?? ''` 容空）——key 不变则引用不变
-2. `useEffect` 内再用 `useRef` 存 `lastKey.current`，与 key 比对后才决定是否调 `setPageContext`——即使 effect 因 `context` 引用变化被触发，也会被 lastKey �拦下
-
-**`useEffect` 依赖数组是 `[context, key]`**——即 context 对象引用变化也会触发 effect（内部被 lastKey 拦下），并非纯 key 驱动。这意味着父组件每次重渲染传新对象引用时 effect 都会跑一次，但实际写 store 仍由 lastKey 兜底。
-
-改 `AiPageContext` 字段时须同步更新 `contextKey` 与 `useMemo` 依赖数组，否则新字段不参与去重判定。
+`useRegisterPageContext` 用 `JSON.stringify(context)` 生成内容键。注册操作只依赖内容键和启用状态，父组件重新创建内容相同的对象时无需再次写入。选区变化时，只有仍持有当前页面注册记录的组件能更新它。页面卸载时移除监听，并检查记录归属，防止清除新页面的上下文。
 
 ---
 
@@ -314,8 +288,8 @@ function contextKey(context: AiPageContext): string {
 ```
 QuizPage 组件
      │
-     ├── 选择题库 / 传入 questionIds（错题再练）
-     ├── POST /api/quiz/sessions 创建 session
+     ├── 选择题库或手选题目，从「后台任务」也可恢复已有进度
+     ├── 新练习由 POST /api/quiz/sessions 创建，按实际出题顺序保存草稿和判分
      │
      ├── 显示题目
      │   ├── 题干：<MarkdownContent value={question.stem} />
@@ -323,29 +297,31 @@ QuizPage 组件
      │   └── 键盘数字键快速选择（见 §7，实际跟选项数量走）
      │
      ├── 提交答案
-     │   ├── POST /api/quiz/sessions/{id}/submit
-     │   ├── 显示对错标记 + 正确选项绿框
+     │   ├── POST /api/quiz/sessions/{id}/submit，重启后续答可带 resumeQuestionIds
+     │   ├── 显示判分结果。无答案的客观题保存作答并标为未判分
      │   └── 解析：<MarkdownContent value={result.analysis} />
      │
      └── 后续操作
          ├── 添加到笔记（POST /api/notes/pages/{id}/questions/{id}）
-         └── AI 讲解（打开 AiAssistant，上下文已自动注入当前题目）
+         └── AI 讲解（打开独立助手窗口，发送消息时绑定页面快照）
 ```
 
-**快捷键监听边界：** QuizPage 的 `keydown` 监听会先检查 `event.target.tagName`，若目标落在 `INPUT`/`TEXTAREA`/`SELECT`/`BUTTON` 元素上则直接 return，避免在表单输入时误触发选题或提交。按键与动作的对应关系不再硬编码：数字选选项固定，其余先按当前阶段挑候选动作（作答中 `['quizSubmit', 'quizPrev']`，已提交 `['quizNext', 'quizPrev']`），再用 `resolveShortcutAction(event, shortcutConfig, candidates)` 匹配用户在设置 → 常规 → 快捷键里的绑定；底部提示文案由同一份配置生成。
+**快捷键边界**。提交期间、跳转或返回弹窗打开时、输入法选词时暂停页面快捷键。编辑框保留文本输入，操作按钮保留原生的回车和空格。填空框单独处理第一次回车，退出编辑后才响应提交。连续按住回车不会触发提交。续答的判分与恢复条件见[刷题接口](../state/api-contracts.md#22-刷题与错题)。
 
 ---
 
 ## 7. 键盘快捷键一览
 
-**刷题页（QuizPage）：** 下表为默认绑定；除数字外均可在设置 → 常规 → 快捷键改绑（动作 id：`quizSubmit` / `quizNext` / `quizPrev`，每项可绑多个键）。
+**刷题页**的默认绑定如下，可在「设置 → 常规 → 快捷键」改绑。底栏提示跟随当前配置与焦点。
 
 | 按键 | 作用 |
 |------|------|
-| `1`-`N`（N 为选项数量） | 选择对应选项——实际按 `Number(event.key) - 1` 索引取 `options` 数组，选项少于 4 时按 `4` 无效，多于 4 时按 `5`/`6` 也能选 |
-| `Enter` / `Ctrl+S` | 提交答案（仅在未提交时） |
-| `Enter` / `→` / `PageDown` / `N` | 下一题（仅在已提交后）——**`Enter` 是状态依赖二态键**：未提交时为提交，提交后为下一题 |
-| `←` / `PageUp` / `P` | 上一题 |
+| `1` 到 `9` | 按位置选择已有选项。判断题默认使用 `1` 和 `2` |
+| `Enter` | 填空框内先结束编辑，再按一次提交。其他题在作答阶段提交，判分后切到下一题。解答题输入框内照常换行 |
+| `Ctrl+S` | 页面处于作答状态且焦点已离开编辑框时提交 |
+| `↑` / `↓` / `←` / `→` | 按答题卡五列网格切题，未提交也可跳转 |
+| `PageUp` / `P`，`PageDown` / `N` | 上一题、下一题 |
+| `Ctrl+G` | 按分轮连续题号跳转 |
 
 **全局快捷键（`useGlobalShortcuts` 监听，非 QuizPage）：**
 

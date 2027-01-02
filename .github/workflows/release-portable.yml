@@ -1,20 +1,20 @@
-name: Build portable pre-release
+name: WorkbookLM Windows 便携版预发行
 
 # 用途：在 GitHub 云端 Windows 环境编译「绿色便携版」，并发布为 Pre-release。
 # 发行策略：v1.0 之前均为不保证稳定性的预发行版；正式发行需另行确认渠道，不能仅凭无后缀标签转正。
 # 两种触发方式：
-#   1) 打标签推送：git tag v0.8.4 && git push <remote> v0.8.4  → 自动编译并发布 v0.8.4 预发行版
+#   1) 打标签推送：git tag v0.8.5 && git push <remote> v0.8.5  → 自动编译并发布 v0.8.5 预发行版
 #   2) 网页手动触发（Actions → Run workflow）：填版本号，默认仅上传产物自测（勾选 publish_release 开关后也可发布）
-# 产物：Drill-Notebook-<版本>-win-x64-portable.zip（解压即用的绿色文件夹版，data/logs/runtime 固定在解压目录）。
+# 为兼容旧版更新器，保留 Drill Notebook.exe 与 Drill-Notebook-<版本>-win-x64-portable.zip。
 # 构建步骤与 scripts/package-portable.ps1 + docs/jlink.md 保持一致。
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: '预发行版本号（含 v 前缀），例如 v0.8.4。v1.0 之前不保证稳定性'
+        description: '预发行版本号（含 v 前缀），例如 v0.8.5。v1.0 之前不保证稳定性'
         required: true
-        default: 'v0.8.4'
+        default: 'v0.8.5'
       publish_release:
         description: '是否发布为 GitHub Pre-release（关闭则仅上传构建产物）'
         type: boolean
@@ -34,7 +34,7 @@ permissions:
 
 jobs:
   build-windows:
-    name: 打包 Windows 绿色便携版
+    name: 打包 WorkbookLM Windows x64 绿色便携版
     runs-on: windows-latest
     # 统一使用 PowerShell 7（与 AGENTS.md 约定一致，避免 5.1 的 GBK 编码问题）
     defaults:
@@ -68,7 +68,7 @@ jobs:
       - name: 解析版本号
         id: ver
         env:
-          # 手动触发用输入值，标签推送用 tag 名（如 v0.8.4）
+          # 手动触发用输入值，标签推送用 tag 名（如 v0.8.5）
           RAW: ${{ inputs.version || github.ref_name }}
         run: |
           $tag = $env:RAW
@@ -85,7 +85,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ steps.ver.outputs.tag }}
         run: |
-          # v0.8.4-rc.1 与 v0.8.4 共用对应版本说明，必须精确匹配基础版本。
+          # v0.8.5-rc.1 与 v0.8.5 共用对应版本说明，必须精确匹配基础版本。
           $baseTag = ($env:RELEASE_TAG -split '-', 2)[0]
           $notes = "docs/release/$baseTag-release-notes.md"
           if (-not (Test-Path -LiteralPath $notes -PathType Leaf)) { throw "缺少发布说明：$notes" }
@@ -131,7 +131,7 @@ jobs:
       # 目录模式打包：绿色便携以「zip 解压即用」的文件夹分发（data/logs/runtime 固定写在 exe 旁）。
       # 不用单文件 portable——它会自解压到 %TEMP%，数据写进临时目录、退出即丢，且在部分机器上
       # 触发杀软拦截 / 深路径问题导致内置 JRE 起不来（表现为后端 30 秒不健康、只有管理员能启动）。
-      - name: 打包便携应用目录（注入版本号，不改 package.json）
+      - name: 打包应用目录并检查 Windows 透明翻页组件
         run: npx electron-builder --win dir --publish never --config.extraMetadata.version=${{ steps.ver.outputs.version }}
 
       - name: 压缩为绿色便携 zip
@@ -159,7 +159,7 @@ jobs:
         if: github.event_name == 'push' || inputs.publish_release == true
         uses: softprops/action-gh-release@v3
         with:
-          name: Drill Notebook ${{ steps.ver.outputs.tag }}
+          name: WorkbookLM ${{ steps.ver.outputs.tag }}
           tag_name: ${{ steps.ver.outputs.tag }}
           target_commitish: ${{ github.sha }}
           body_path: ${{ steps.notes.outputs.path }}
@@ -175,7 +175,7 @@ jobs:
       - name: 上传构建产物
         uses: actions/upload-artifact@v7
         with:
-          name: Drill-Notebook-${{ steps.ver.outputs.version }}-win-x64-portable
+          name: WorkbookLM-${{ steps.ver.outputs.version }}-win-x64-portable
           path: |
             dist/Drill-Notebook-${{ steps.ver.outputs.version }}-win-x64-portable.zip
             dist/Drill-Notebook-${{ steps.ver.outputs.version }}-win-x64-portable.zip.sha256
