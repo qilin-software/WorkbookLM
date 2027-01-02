@@ -1,6 +1,6 @@
 # 间隔重复复习（SM-2 风格）
 
-本文档描述 Drill Notebook 的**间隔重复（Spaced Repetiation）复习**模块：数据库结构、HTTP API、复习配置（`spaced_repetition_config`）、今日队列与日历叠加。
+本文档描述 WorkbookLM 的**间隔重复（Spaced Repetition）复习**模块：数据库结构、HTTP API、复习配置（`spaced_repetition_config`）、今日队列与日历叠加。
 
 对应后端实现：
 
@@ -191,8 +191,8 @@
 
 ## 6. 与既有学习流程的联动
 
-- **刷题自动提交**：`ReviewService.autoSubmitFromQuiz` 在题目已加入复习方案时，按答题正确性与耗时自动提交一次评分；未加入则跳过，不会自动入群。
-- **计划完成联动**：`CompletionSyncService` 在计划项完成时调用 `review.submit`，把对应 schedule 推进一阶。
+- **刷题与背诵**。WorkbookLM v0.8.5 会分别保存每次作答或背诵评分。同一次练习里，首次判分或对错改变才同步跨天曲线。连续答对同一题不会反复推迟复习日期。无标准答案的未判分题不推进复习。详见[会话内记忆曲线](session-curve.md#51-跨天评分以会话最终态为准)。
+- **计划完成联动**。`CompletionSyncService` 在条目完成时协调计划与复习进度。题目尚未加入复习方案时，不自动加入。
 - **会话推荐**：刷题 / 背题 / 背知识点结束时弹出的「本轮结束后的学习计划」对话框可把候选条目写入日历，也可同时勾选加入复习方案。
 
 ---

@@ -1,6 +1,8 @@
-# Embedded JRE recipe
+# WorkbookLM embedded JRE and Windows packaging
 
-The repository intentionally does not contain a JRE binary. For a green-portable Windows release, build a JRE 17 image with the JDK used for the release:
+The [v0.8.5 pre-release](release/v0.8.5-release-notes.md) introduces the WorkbookLM name and new icon. The existing updater still looks for `Drill Notebook.exe` and `Drill-Notebook-0.8.5-win-x64-portable.zip`.
+
+Generate the embedded runtime with the release JDK. The [Windows workflow](../.github/workflows/release-portable.yml) uses Temurin 17 and the following module list.
 
 ```powershell
 jlink --add-modules java.se,jdk.crypto.ec,jdk.crypto.cryptoki,jdk.crypto.mscapi,jdk.naming.dns,jdk.unsupported,jdk.zipfs,jdk.httpserver,jdk.management,jdk.charsets,jdk.security.auth,jdk.security.jgss `
@@ -12,17 +14,17 @@ The trimmed runtime must cover every module Spring Boot 3 + embedded Tomcat touc
 
 Keep the resulting `jre/` directory at the repository root while packaging. The Electron bridge prefers `jre/bin/java.exe` in packaged mode and refuses to fall back to a system JRE. The electron-builder configuration copies it into the packaged resources together with the backend jar as `backend/app.jar`.
 
-From the repository root, the checked-in packaging command validates this directory and creates the portable artifact:
+From the repository root, install the locked dependencies and run the [local quality checks](test/TESTING_GUIDELINES.md). Use PowerShell 7 and an installed Rust toolchain for the packaging step.
 
 ```powershell
-npm run package:portable -- -Rebuild -Version v0.8.1
+npm run package:portable -- -Rebuild -Version v0.8.5
 ```
 
-The builder copies `jre/` into the packaged resources. The source `jre/` directory is intentionally not committed because it is a generated binary runtime.
+The local script and the workflow default to `0.8.5`. The optional `-Version` argument accepts a version with or without a leading `v` and sets both the application metadata and the ZIP filename. `-Rebuild` refreshes existing build outputs. Local packaging creates a verification artifact without publishing it. Keep the generated `jre/` out of version control.
 
-Use PowerShell 7 and run the [local quality gates](test/TESTING_GUIDELINES.md) before packaging; the local packaging script does not run tests. `-Rebuild` refreshes existing build outputs. The current default version is `0.8.1`, synchronized with the workflow; `-Version` accepts it with or without the `v` prefix and sets both the application metadata and ZIP filename. Local packaging creates a verification artifact and never publishes a release. [v0.8.1](state/v0.8.1-features.md) is implemented, with its release preparation recorded in the [v0.8.1 release notes](release/v0.8.1-release-notes.md). The v0.8.0 implementation materials are [archived](archive/v0.8.0/README.md), and its [release notes](release/v0.8.0-release-notes.md) remain in place. Release status follows the actual GitHub Release.
+The workflow installs locked dependencies with `npm ci`, compiles Electron and its release metadata modules, and runs release-configuration tests. The fixtures require the compiled modules on a clean checkout. The workflow then builds the frontend and Rust update helper and packages the backend with Java 17 and `-DskipTests`. Run the full frontend and backend suites locally before release. Tag pushes publish a **pre-release**. Manual runs only upload artifacts unless `publish_release` is enabled.
 
-The GitHub workflow installs locked dependencies with `npm ci`, compiles Electron and its release metadata modules, runs release-configuration tests, builds the frontend and Rust update helper, and compiles/packages the backend with Java 17 and `-DskipTests`. Metadata compilation precedes the configuration tests because their packaging fixtures use those modules; a clean checkout has no `electron-dist/`. Full frontend/backend business tests remain local release gates. Tag pushes publish a **pre-release**; manual runs only upload artifacts unless `publish_release` is enabled.
+The animated book lives in `app.asar` alongside the Electron main process. Windows uses Koffi to composite its transparent frames. Keep the platform-specific optional npm dependency installed. The shared `afterPack` hook checks the PNG, ICO, and `resources/app.asar.unpacked/node_modules/@koromix/koffi-win32-x64/win32_x64/koffi.node` before compression. A missing or empty file fails the build.
 
 The portable update feature uses the same directory ZIP layout. Packaging includes `resources/updater/drill-updater.exe`, generates a root `drill-program-manifest.json` with a size and SHA-256 for every managed program file, and emits a matching `.zip.sha256` beside the ZIP. Both ZIP and checksum are uploaded. User data, configuration, models and attachments are outside the program manifest. Build the helper with `npm run build:updater`; it requires an installed Rust toolchain, while Cargo cache, build output and temporary files remain inside the workspace.
 

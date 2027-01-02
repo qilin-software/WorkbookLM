@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import afterPack from './after-pack-trim-locales.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 // 复用已有打包工具声明的 YAML 依赖，不为配置测试增加应用依赖。
@@ -21,8 +22,60 @@ const defaultVersion = defaultTag.replace(/^v/, '');
 const rcTag = `${defaultTag}-rc.1`;
 const mavenCommand = 'mvn --batch-mode --show-version --no-transfer-progress -f backend/pom.xml';
 
+test('WorkbookLM 保留旧版便携更新器识别的程序名和应用 ID', () => {
+  assert.equal(packageJson.productName, 'WorkbookLM');
+  assert.equal(packageJson.build.productName, packageJson.productName);
+  assert.equal(packageJson.build.win.executableName, 'Drill Notebook');
+  assert.equal(packageJson.build.appId, 'com.drillnotebook.app');
+});
+
+test('工作流生成的 WorkbookLM 预发行标题和附件能被便携更新器识别', () => {
+  const { releaseOf, selectPending, REPOSITORY_URL } = require('../electron-dist/update-feed.js');
+  const publish = steps.find(step => step.uses?.startsWith('softprops/action-gh-release@')).with;
+  for (const tag of [defaultTag, rcTag]) {
+    const version = tag.slice(1);
+    const name = publish.name.replace('${{ steps.ver.outputs.tag }}', tag);
+    const assets = publish.files.trim().split(/\r?\n/).map(file => {
+      const filename = file.replace('${{ steps.ver.outputs.version }}', version).split('/').pop();
+      return { name: filename, size: 128, browser_download_url: `${REPOSITORY_URL}/releases/download/${tag}/${filename}` };
+    });
+    const release = releaseOf({ name, tag_name: tag, prerelease: publish.prerelease, assets });
+    assert.equal(release?.name, `WorkbookLM ${tag}`);
+    assert.equal(release.asset?.name, assets[0].name);
+    assert.equal(release.checksum?.name, assets[1].name);
+    assert.deepEqual(selectPending([release], '0.8.4', version), [release]);
+  }
+});
+
+test('翻页启动页和主进程一起打包，独立于前端构建与网络', () => {
+  const file = 'resources/icon/startup.html';
+  assert.ok(packageJson.build.files.includes(file));
+  const page = readFileSync(join(root, file), 'utf8');
+  assert.doesNotMatch(page, /<script|<link|<iframe|\bsrc=/i);
+  assert.match(page, /prefers-reduced-motion:\s*reduce/);
+  assert.ok(packageJson.dependencies.koffi);
+  assert.ok(packageJson.build.asarUnpack.includes('node_modules/@koromix/koffi-win32-*/**/*.node'));
+  assert.equal(packageJson.build.afterPack, 'scripts/after-pack-trim-locales.mjs');
+});
+
+test('Windows 打包缺少图标或透明翻页原生组件时阻止发布', async t => {
+  const dir = fixture(t);
+  const appOutDir = join(dir, 'dist/win-unpacked');
+  const context = { appOutDir, electronPlatformName: 'win32' };
+  mkdirSync(join(appOutDir, 'locales'), { recursive: true });
+  await assert.rejects(afterPack(context), /icon\.ico/);
+  const resources = join(appOutDir, 'resources');
+  mkdirSync(join(resources, 'icon'), { recursive: true });
+  for (const name of ['icon.ico', 'icon.png']) copyFileSync(join(root, 'resources/icon', name), join(resources, 'icon', name));
+  await assert.rejects(afterPack(context), /koffi\.node/);
+  const native = join(resources, 'app.asar.unpacked/node_modules/@koromix/koffi-win32-x64/win32_x64/koffi.node');
+  mkdirSync(dirname(native), { recursive: true });
+  writeFileSync(native, 'fixture');
+  await afterPack(context);
+});
+
 test('发布默认值、预发行渠道与 PowerShell 7 入口保持一致', () => {
-  assert.equal(defaultTag, 'v0.8.4');
+  assert.equal(defaultTag, 'v0.8.5');
   assert.equal(workflow.on.workflow_dispatch.inputs.publish_release.default, false);
   assert.equal(steps.find(step => step.uses?.startsWith('softprops/action-gh-release@')).with.prerelease, true);
   assert.equal(steps.find(step => step.uses?.startsWith('softprops/action-gh-release@')).with.make_latest, 'false');
@@ -53,12 +106,13 @@ test('干净检出先编译发布模块，配置检查通过后构建发布，�
   assert.ok(pack > build && release > pack);
   assert.match(steps[pack].run, /--publish never --config\.extraMetadata\.version=/);
   assert.equal(steps[release].if, "github.event_name == 'push' || inputs.publish_release == true");
-  assert.equal(steps[release].with.name, 'Drill Notebook ${{ steps.ver.outputs.tag }}');
+  assert.equal(steps[release].with.name, packageJson.productName + ' ${{ steps.ver.outputs.tag }}');
   assert.equal(steps[release].with.target_commitish, '${{ github.sha }}');
   assert.equal(steps[release].with.body_path, '${{ steps.notes.outputs.path }}');
   assert.equal(steps[release].with.fail_on_unmatched_files, true);
   const artifact = steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
   assert.equal(artifact.if, undefined);
+  assert.equal(artifact.with.name, packageJson.productName + '-${{ steps.ver.outputs.version }}-win-x64-portable');
   assert.equal(artifact.with['if-no-files-found'], 'error');
   const archive = 'dist/Drill-Notebook-${{ steps.ver.outputs.version }}-win-x64-portable.zip';
   const assets = [archive, `${archive}.sha256`];
@@ -69,8 +123,17 @@ test('干净检出先编译发布模块，配置检查通过后构建发布，�
   assert.equal(steps[notes].if, undefined);
   assert.equal(steps[notes]['continue-on-error'], undefined);
   const notesBody = readFileSync(join(root, `docs/release/${defaultTag}-release-notes.md`), 'utf8');
-  assert.ok(notesBody.startsWith(`# Drill Notebook ${defaultTag} 预发行说明`));
+  assert.ok(notesBody.startsWith(`# ${packageJson.productName} ${defaultTag} 预发行说明`));
   assert.ok(notesBody.includes(`Drill-Notebook-${defaultVersion}-win-x64-portable.zip`));
+});
+
+test('v0.8.5 发布说明首先单列改名和换标，并说明升级建议与旧版兼容性', () => {
+  const notes = readFileSync(join(root, 'docs/release/v0.8.5-release-notes.md'), 'utf8');
+  const first = notes.split(/^## /m)[1];
+  assert.match(first, /^Drill Notebook 更名为 WorkbookLM.*图标/);
+  assert.match(first, /建议升级到 v0\.8\.5/);
+  assert.match(notes, /Drill Notebook\.exe/);
+  assert.match(notes, /schema 22 升至 23/);
 });
 
 test('云端后端使用预装 Maven 跳过测试执行，保留 Java 17 编译和 JAR 产物路径', () => {
@@ -159,7 +222,7 @@ test('发布说明按完整版本选择，预发行复用同版正文，缺失�
     rmSync(dir, { recursive: true, force: true });
   });
   mkdirSync(join(dir, 'docs/release'), { recursive: true });
-  const baseTags = ['v0.7.1', 'v0.7.2', 'v0.7.3', 'v0.7.30', 'v0.8.0', 'v0.8.1', 'v0.8.2', 'v0.8.3', defaultTag];
+  const baseTags = ['v0.7.1', 'v0.7.2', 'v0.7.3', 'v0.7.30', 'v0.8.0', 'v0.8.1', 'v0.8.2', 'v0.8.3', 'v0.8.4', defaultTag];
   for (const tag of baseTags) {
     writeFileSync(join(dir, `docs/release/${tag}-release-notes.md`), `# ${tag} 发布说明\n`);
   }

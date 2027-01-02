@@ -182,7 +182,7 @@ public class DataBackupService {
 
     private String targetName(Boolean liteOverride) {
         boolean lite = liteOverride != null ? liteOverride : loadConfig().lite();
-        String base = "drill-backup-" + STAMP.format(Instant.now()) + (lite ? "-lite" : "");
+        String base = "WorkbookLM-backup-" + STAMP.format(Instant.now()) + (lite ? "-lite" : "");
         // 文件名时间戳为秒级，同秒内连续备份（手动+自动竞态）会互相覆盖，追加序号保证唯一
         Path dir = backupDirectory();
         String name = base + ".zip";

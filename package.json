@@ -1,5 +1,6 @@
 {
   "name": "drill-notebook",
+  "productName": "WorkbookLM",
   "version": "0.1.0",
   "private": true,
   "description": "Portable desktop learning notebook with quizzes, notes, and an AI proxy.",
@@ -19,7 +20,7 @@
     "build:updater": "pwsh -NoProfile -File scripts/build-updater.ps1",
     "build:backend": "mvnw.cmd -f backend/pom.xml -DskipTests package",
     "build:embedding-worker": "powershell -NoLogo -NoProfile -ExecutionPolicy Bypass -File scripts/build-embedding-worker.ps1",
-    "build:icons": "electron scripts/build-icons.mjs",
+    "build:icons": "node scripts/build-icons.mjs",
     "build": "npm run build:frontend && npm run build:electron",
     "test:embedding-worker": "powershell -NoLogo -NoProfile -ExecutionPolicy Bypass -File scripts/test-embedding-worker.ps1",
     "test:frontend": "npm --workspace frontend run test",
@@ -33,6 +34,7 @@
     "package:portable": "pwsh -NoLogo -NoProfile -ExecutionPolicy Bypass -File scripts/package-portable.ps1"
   },
   "dependencies": {
+    "koffi": "3.6.0",
     "semver": "^7.7.3",
     "yauzl": "^3.2.0"
   },
@@ -47,12 +49,16 @@
   },
   "build": {
     "appId": "com.drillnotebook.app",
-    "productName": "Drill Notebook",
+    "productName": "WorkbookLM",
     "asar": true,
+    "asarUnpack": [
+      "node_modules/@koromix/koffi-win32-*/**/*.node"
+    ],
     "afterPack": "scripts/after-pack-trim-locales.mjs",
     "files": [
       "electron-dist/**/*",
       "frontend/dist/**/*",
+      "resources/icon/startup.html",
       "package.json"
     ],
     "extraResources": [
@@ -88,6 +94,7 @@
       }
     ],
     "win": {
+      "executableName": "Drill Notebook",
       "icon": "resources/icon/icon.ico",
       "target": [
         {

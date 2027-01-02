@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+  <title>WorkbookLM</title>
+  <style>
+    html, body { height: 100%; margin: 0; overflow: hidden; background: transparent; }
+    body { display: grid; place-items: center; user-select: none; pointer-events: none; }
+    .book {
+      --period: .9s;
+      position: relative;
+      width: 120px;
+      height: 120px;
+      filter: drop-shadow(0 6px 10px #12174229) drop-shadow(0 1px 2px #101b3f24);
+      animation: appear 160ms cubic-bezier(.2,.7,.2,1) both;
+    }
+    /* 两片页边一起淡入淡出，避免半透明重叠时出现接缝。 */
+    .turn { position: absolute; inset: 0; perspective: 420px; animation: light var(--period) linear infinite; }
+    svg, .paper { position: absolute; inset: 0; width: 100%; height: 100%; }
+    /* 书脊固定在正中。纸张外侧稍晚转过来，经过正中时仍能看见卷起的页边。 */
+    .paper { transform-style: preserve-3d; animation: turn var(--period) cubic-bezier(.55,.05,.38,.97) infinite; }
+    .paper .inside { clip-path: inset(0 29.5% 0 0); }
+    .paper .outside {
+      clip-path: inset(0 0 0 70%);
+      transform-origin: 70% 50%;
+      animation: curl var(--period) ease-in-out infinite;
+    }
+    @keyframes appear {
+      from { opacity: 0; transform: scale(.94); }
+      to   { opacity: 1; transform: scale(1); }
+    }
+    @keyframes turn {
+      0%   { transform: rotateY(0deg); }
+      100% { transform: rotateY(-180deg); }
+    }
+    @keyframes curl {
+      0%, 24%, 78%, 100% { transform: rotateY(0deg); }
+      50% { transform: rotateY(24deg); }
+    }
+    @keyframes light {
+      0%, 12%, 88%, 100% { opacity: 0; }
+      34%, 66% { opacity: 1; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .book, .turn, .paper, .paper .outside { animation: none; }
+      .paper { transform: rotateY(-55deg); }
+    }
+  </style>
+</head>
+<body>
+  <div class="book" role="status" aria-label="正在启动 WorkbookLM">
+    <svg viewBox="0 0 256 256" aria-hidden="true">
+      <defs>
+        <linearGradient id="base" x1="0.05" y1="0.25" x2="0.7" y2="0.85"><stop offset="0" stop-color="#7970fe"/><stop offset="0.5" stop-color="#5835eb"/><stop offset="1" stop-color="#3013a2"/></linearGradient>
+        <linearGradient id="right" x1="0.94" y1="0.05" x2="0.07" y2="0.95"><stop offset="0" stop-color="#b3f4ff"/><stop offset="0.5" stop-color="#57d7ff"/><stop offset="1" stop-color="#4b7fff"/></linearGradient>
+        <linearGradient id="left" x1="0.04" y1="0.08" x2="0.94" y2="0.92"><stop offset="0" stop-color="#66ecff"/><stop offset="0.5" stop-color="#459bff"/><stop offset="1" stop-color="#4937ec"/></linearGradient>
+        <linearGradient id="lit" x1="0.95" y1="0.12" x2="0.1" y2="0.6"><stop offset="0" stop-color="#e3f4ff"/><stop offset="0.5" stop-color="#fcffff"/><stop offset="1" stop-color="#b1edff"/></linearGradient>
+        <path id="leaf" d="M128 195V61Q159 28 224 27Q232 27 232 36V151Q232 160 223 160Q165 160 128 195Z"/>
+      </defs>
+      <path fill="url(#base)" d="M8 68Q8 52 24 52L128 78L232 52Q248 52 248 68V170Q248 187 230 187Q182 185 138 202Q129 206 119 202L102 197L60 229Q50 236 50 226V188L24 187Q8 186 8 172Z"/>
+      <path fill="url(#left)" d="M128 195V61Q97 28 32 27Q24 27 24 36V151Q24 160 33 160Q91 160 128 195Z"/>
+      <use href="#leaf" fill="url(#right)"/>
+    </svg>
+    <div class="turn" aria-hidden="true">
+      <div class="paper">
+        <svg class="inside" viewBox="0 0 256 256"><use href="#leaf" fill="url(#lit)"/></svg>
+        <svg class="outside" viewBox="0 0 256 256"><use href="#leaf" fill="url(#lit)"/></svg>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

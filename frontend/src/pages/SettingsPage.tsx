@@ -92,6 +92,8 @@ export function SettingsPage(): JSX.Element {
   const queryClient = useQueryClient();
   const themeMode = useUiStore((state) => state.themeMode);
   const setThemeMode = useUiStore((state) => state.setThemeMode);
+  const startupAnimation = useUiStore((state) => state.startupAnimation);
+  const setStartupAnimation = useUiStore((state) => state.setStartupAnimation);
   const outlineSide = useUiStore((state) => state.outlineSide);
   const setOutlineSide = useUiStore((state) => state.setOutlineSide);
   const notebookPanelsSwapped = useUiStore((state) => state.notebookPanelsSwapped);
@@ -273,6 +275,7 @@ export function SettingsPage(): JSX.Element {
   const readableSettings = activeTab === 'general' ? [
     pageContextRows('界面', [
       ['主题', { light: '浅色', dark: '深色', system: '跟随系统' }[themeMode]],
+      ['开屏图标动画', startupAnimation],
       ['专注模式大纲位置', outlineSide === 'left' ? '左侧' : '右侧'],
       ['交换笔记本页面与大纲位置', notebookPanelsSwapped],
       ['记住上次停留位置与各页选择', rememberViewState]
@@ -338,6 +341,10 @@ export function SettingsPage(): JSX.Element {
               <Radio value="dark">深色</Radio>
               <Radio value="system">跟随系统</Radio>
             </Radio.Group>
+          </div>
+          <div className="settings-row">
+            <div><Typography.Text bold>开屏图标动画</Typography.Text><br /><Typography.Text type="secondary">主窗口打开时，图标从中央飞入左上角。关闭后仍保留等待时的翻书动画和图标悬停动画。</Typography.Text></div>
+            <Switch checked={startupAnimation} onChange={setStartupAnimation} aria-label="开屏图标动画" />
           </div>
           <div className="settings-row">
             <div><Typography.Text bold>专注模式大纲位置</Typography.Text><br /><Typography.Text type="secondary">仅影响专注模式；预览模式默认在右侧。</Typography.Text></div>

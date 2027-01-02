@@ -109,15 +109,17 @@ function killTree(pid: number): void {
   }
 }
 
-async function waitForHealth(baseUrl: string, portFile: string): Promise<number> {
+async function waitForHealth(baseUrl: string, portFile: string, signal: AbortSignal): Promise<number> {
   for (let attempt = 0; attempt < 60; attempt += 1) {
+    signal.throwIfAborted();
     let port = Number(fs.existsSync(portFile) ? fs.readFileSync(portFile, 'utf8').trim() : 0);
     if (!Number.isInteger(port) || port <= 0) port = 0;
     if (port > 0) {
       try {
-        const response = await fetch(`${baseUrl.replace(':0', `:${port}`)}/api/health`);
+        const response = await fetch(`${baseUrl.replace(':0', `:${port}`)}/api/health`, { signal });
         if (response.ok) return port;
       } catch {
+        signal.throwIfAborted();
         // Backend is still starting.
       }
     }
@@ -126,7 +128,8 @@ async function waitForHealth(baseUrl: string, portFile: string): Promise<number>
   throw new Error('Backend did not become healthy within 30 seconds.');
 }
 
-export async function startBackend(paths: PortablePaths): Promise<BackendHandle> {
+export async function startBackend(paths: PortablePaths, signal: AbortSignal): Promise<BackendHandle> {
+  signal.throwIfAborted();
   const pidFile = path.join(paths.pid, 'backend.pid');
   const oldPid = readPid(pidFile);
   if (oldPid) killTree(oldPid);
@@ -173,17 +176,29 @@ export async function startBackend(paths: PortablePaths): Promise<BackendHandle>
   fs.writeFileSync(pidFile, String(child.pid ?? ''), 'utf8');
   child.stdout?.on('data', (data: Buffer) => console.log(`[backend] ${data.toString().trimEnd()}`));
   child.stderr?.on('data', (data: Buffer) => console.error(`[backend] ${data.toString().trimEnd()}`));
-  child.on('exit', () => {
-    if (fs.existsSync(pidFile) && readPid(pidFile) === child.pid) fs.rmSync(pidFile, { force: true });
-  });
+  const clearPid = () => {
+    if (child.pid && readPid(pidFile) === child.pid) fs.rmSync(pidFile, { force: true });
+  };
+  child.on('exit', clearPid);
 
+  // 退出时健康检查可能还没返回，主进程尚未拿到可供 stopBackend 使用的句柄。
+  const cancel = () => {
+    if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;
+    killTree(child.pid);
+    // 主进程可能早于子进程的 exit 事件退出。
+    if (!processExists(child.pid)) clearPid();
+  };
+  signal.addEventListener('abort', cancel, { once: true });
   try {
-    const port = await waitForHealth('http://127.0.0.1:0', path.join(paths.runtime, 'backend.port'));
+    const port = await waitForHealth('http://127.0.0.1:0', path.join(paths.runtime, 'backend.port'), signal);
+    signal.throwIfAborted();
     return { process: child, port, baseUrl: `http://127.0.0.1:${port}`, pidFile, exitCapability };
   } catch (error) {
     // A failed boot has no business tasks. Do not leave an orphan JVM holding files needed for recovery.
-    if (child.pid) killTree(child.pid);
+    if (!signal.aborted) cancel();
     throw error;
+  } finally {
+    signal.removeEventListener('abort', cancel);
   }
 }
 

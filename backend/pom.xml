@@ -13,8 +13,8 @@
     <groupId>com.drillnotebook</groupId>
     <artifactId>drill-notebook-backend</artifactId>
     <version>0.1.0</version>
-    <name>Drill Notebook Backend</name>
-    <description>Local Spring Boot API for Drill Notebook</description>
+    <name>WorkbookLM Backend</name>
+    <description>Local Spring Boot API for WorkbookLM</description>
 
     <properties>
         <java.version>17</java.version>

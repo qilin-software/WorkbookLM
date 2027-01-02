@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { transferableAbortController } from 'node:util';
-import type { ReactNode } from 'react';
 import { App } from './App';
 import { useUiStore } from './stores/uiStore';
 
@@ -36,10 +35,7 @@ vi.mock('./pages/CalendarPage', async () => {
 });
 vi.mock('./hooks/useAssistantBridge', () => ({ useAssistantBridge: () => ({ running: 0, pending: 0 }) }));
 vi.mock('./hooks/useGlobalShortcuts', () => ({ useGlobalShortcuts: () => {} }));
-vi.mock('./components/app-update/AppUpdateProvider', () => ({
-  AppUpdateProvider: ({ children }: { children: ReactNode }) => <>{children}</>, useAppUpdate: () => ({})
-}));
-vi.mock('./components/app-update/UpdateEntry', () => ({ UpdateEntry: () => null, UpdateStartupView: () => null }));
+vi.mock('./components/app-update/UpdateEntry', () => ({ UpdateEntry: () => null, UpdateStartupView: () => <div>starting</div> }));
 
 beforeEach(() => {
   // 数据路由使用 Node 的 Request；让取消信号来自同一实现，避免 jsdom 的跨域类型不匹配。
@@ -54,6 +50,47 @@ afterEach(() => {
   cleanup();
   for (const router of routers.splice(0)) router.dispose();
   vi.unstubAllGlobals();
+});
+
+describe('首屏交接', () => {
+  function start() {
+    const firstScreenReady = vi.fn(async () => true);
+    let onState!: (state: { startupBusy: boolean; checking?: boolean }) => void;
+    vi.stubGlobal('api', {
+      firstScreenReady,
+      config: { get: async () => ({}), set: async () => {} },
+      update: {
+        onState: (listener: typeof onState) => { onState = listener; return () => {}; },
+        getState: () => new Promise(() => {})
+      }
+    });
+    window.location.hash = '#/';
+    render(<App />);
+    return { firstScreenReady, emit: (state: Parameters<typeof onState>[0]) => act(() => onState(state)) };
+  }
+
+  it('等待准备结束并跳转到业务页后才通知主进程', async () => {
+    const { firstScreenReady, emit } = start();
+    emit({ startupBusy: true });
+    expect(screen.getByText('starting')).toBeInTheDocument();
+    expect(firstScreenReady).not.toHaveBeenCalled();
+    emit({ startupBusy: false });
+    await waitFor(() => expect(firstScreenReady).toHaveBeenCalledTimes(1));
+    expect(window.location.hash).not.toBe('#/');
+    expect(screen.queryByText('starting')).toBeNull();
+  });
+
+  it('启动更新先行显示，进入业务页才播放开场，交接只通知一次', async () => {
+    const { firstScreenReady, emit } = start();
+    expect(firstScreenReady).not.toHaveBeenCalled();
+    emit({ startupBusy: true, checking: true });
+    expect(firstScreenReady).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('starting')).toBeInTheDocument();
+    expect(document.querySelector('.brand-intro')).toBeNull();
+    emit({ startupBusy: false });
+    await waitFor(() => expect(document.querySelector('.brand-intro:not(.is-paused)')).toBeInTheDocument());
+    expect(firstScreenReady).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('主窗口页面登记', () => {

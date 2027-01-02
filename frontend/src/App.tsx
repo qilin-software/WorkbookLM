@@ -4,9 +4,10 @@ import { BookOpenText, Calendar, ChevronsLeft, ChevronsRight, FileText, Layers3,
 import { createHashRouter, RouterProvider, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { resolveSystemTheme, useUiStore } from './stores/uiStore';
 import { useGlobalShortcuts } from './hooks/useGlobalShortcuts';
+import { PRODUCT_NAME } from './lib/brand';
 import { describeAccelerator } from './lib/shortcuts';
 import { readLastRoute, recordRoute } from './lib/viewState';
-import { BrandMark } from './components/BrandMark';
+import { SidebarBrand, useBrandIntro } from './components/SidebarBrand';
 import { BankPage } from './pages/BankPage';
 import { WrongPage } from './pages/WrongPage';
 import { NotebookPage } from './pages/NotebookPage';
@@ -56,6 +57,11 @@ function Shell(): JSX.Element {
   const update = useAppUpdate();
   const startupBusy = !!update.api && ((!update.state && !update.error) || !!update.state?.startupBusy);
   const location = useLocation();
+  // 默认路由会先重定向。启动更新的检查或下载界面也算首屏，不能遮住进度和取消按钮。
+  const firstScreenReady = startupBusy
+    ? !!(update.state?.checking || update.state?.presentation)
+    : location.pathname !== '/';
+  const intro = useBrandIntro(firstScreenReady, startupBusy);
   const navigate = useNavigate();
   const theme = useUiStore((state) => state.theme);
   const toggleTheme = useUiStore((state) => state.toggleTheme);
@@ -82,7 +88,7 @@ function Shell(): JSX.Element {
   const activeKey = navItems.some((item) => normalizedPath.startsWith(item.key))
     ? navItems.find((item) => normalizedPath.startsWith(item.key))!.key
     : '/banks';
-  const title = navItems.find((item) => item.key === activeKey)?.label ?? 'Drill Notebook';
+  const title = navItems.find((item) => item.key === activeKey)?.label ?? PRODUCT_NAME;
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -130,10 +136,10 @@ function Shell(): JSX.Element {
 
   // 折叠态下 3 秒未悬停则自动隐藏导航栏；展开态不会触发。
   useEffect(() => {
-    if (!collapsed || siderHover) { setSiderHidden(false); return; }
+    if (!collapsed || siderHover || intro.stage !== 'idle') { setSiderHidden(false); return; }
     const timer = window.setTimeout(() => setSiderHidden(true), 3000);
     return () => window.clearTimeout(timer);
-  }, [collapsed, siderHidden, siderHover]);
+  }, [collapsed, siderHidden, siderHover, intro.stage]);
 
   // 展开或隐藏时清除悬停提示
   useEffect(() => {
@@ -196,10 +202,7 @@ function Shell(): JSX.Element {
         breakpoint="xl"
         onCollapse={setCollapsed}
       >
-        <div className="brand">
-          <div className="brand-mark"><BrandMark size={32} /></div>
-          {!collapsed && <span className="brand-name">Drill Notebook</span>}
-        </div>
+        <SidebarBrand collapsed={collapsed} intro={intro} />
         <div className="sider-body">
           <nav className="sider-nav" role="menu" aria-label="主导航">
             {navGroups.map((group) => (

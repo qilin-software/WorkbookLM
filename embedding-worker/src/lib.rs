@@ -1,4 +1,4 @@
-//! Embedding worker library for Drill Notebook RAG.
+//! Embedding worker library for WorkbookLM RAG.
 //!
 //! Loads a pinned `bge-small-zh-v1.5` ONNX model via fastembed's
 //! [`UserDefinedEmbeddingModel`] — no implicit downloads, no HF cache,

@@ -1,0 +1,905 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WorkbookLM v0.8.5 · 图标与启动动效</title>
+  <link rel="icon" type="image/svg+xml" id="favicon">
+  <link rel="stylesheet" href="../../../frontend/src/components/SidebarBrand.css">
+  <style>
+    * { box-sizing: border-box; }
+    :root {
+      --body: #f5f6f9; --card: #fff; --ink: #171f30; --sub: #616e83; --line: #e1e5ed;
+      --accent: #315adc; --tint: #f0f5ff; --plane: #f0f4fb; --grid: #5771a115;
+      --bar: #eff4ffed; --rail: #fafbfd; --shadow: 0 3px 10px #14234904;
+      color-scheme: light;
+    }
+    :root[data-theme="dark"] {
+      --body: #0e1015; --card: #191c24; --ink: #f4f6fc; --sub: #acb5c7; --line: #303645;
+      --accent: #98b2ff; --tint: #243050; --plane: #131926; --grid: #b1c5ff10;
+      --bar: #192030ed; --rail: #16181d; --shadow: none;
+      color-scheme: dark;
+    }
+    body { margin: 0; background: var(--body); color: var(--ink); font: 14px/1.55 "Segoe UI", "Microsoft YaHei UI", sans-serif; }
+    h1, h2, p, figure { margin: 0; }
+    button, a { display: inline-flex; align-items: center; justify-content: center; gap: 8px; background: transparent;
+      color: inherit; border: 0; padding: 0; font: inherit; font-weight: 550; cursor: pointer; text-decoration: none; }
+    button:hover, a:hover { color: var(--accent); }
+    :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+    svg, img { display: block; flex: none; }
+    svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
+    .wrap { width: min(1120px, 92%); margin-inline: auto; }
+    header { display: flex; align-items: center; gap: 16px; min-height: 86px; }
+    header strong, .brand, .lockup b { font-family: "Segoe UI", Arial, sans-serif; font-weight: 700; }
+    header strong { font-size: 20px; letter-spacing: -.85px; }
+    header h1 { font-size: 14px; font-weight: 500; color: var(--sub); border-left: 1px solid var(--line); padding-left: 16px; }
+    .themes { margin-left: auto; }
+    .themes, .rounds { display: flex; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 3px; }
+    .themes button, .rounds button { padding: 6px 11px; font-size: 13px; color: var(--sub); border-radius: 9px; }
+    .themes button[aria-pressed="true"], .rounds button[aria-pressed="true"] { color: var(--ink); background: var(--body); }
+    .download { padding: 10px 16px; background: var(--ink); color: var(--card); font-size: 13px; border-radius: 11px; }
+    .download:hover { background: var(--accent); color: var(--card); }
+    .sheet { background: var(--card); border: 1px solid var(--line); border-radius: 22px; overflow: hidden;
+      box-shadow: var(--shadow); display: grid; grid-template-columns: minmax(0, 1fr) 39%; }
+    .stage, .scene { position: relative; display: grid; place-items: center; isolation: isolate; overflow: hidden; }
+    .stage { min-height: 454px; grid-template: auto 1fr / minmax(0, 1fr); gap: 18px; padding: 32px clamp(20px, 3vw, 40px);
+      background: radial-gradient(ellipse at 50% 46%, var(--card), transparent 80%), var(--plane); }
+    .stage::before { content: ""; position: absolute; inset: 0; z-index: -1;
+      background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+      background-position: center; background-size: 32px 32px; mask-image: radial-gradient(ellipse, #000 20%, #0003); }
+    .cross { position: absolute; width: 13px; height: 13px; background:
+      linear-gradient(currentColor 0 0) center / 100% 1px no-repeat, linear-gradient(currentColor 0 0) center / 1px 100% no-repeat;
+      color: var(--sub); opacity: .42; }
+    .tl { top: 24px; left: 24px; } .tr { top: 24px; right: 24px; }
+    .bl { bottom: 24px; left: 24px; } .br { bottom: 24px; right: 24px; }
+    .variants { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); width: 100%; gap: 12px; }
+    .variants[hidden] { display: none; }
+    .variants button { flex-direction: column; min-width: 0; gap: 26px; padding-block: 6px; border-radius: 16px; }
+    .variants .playing { aspect-ratio: 1; flex: none; }
+    .variants img, .variants .playing { width: min(88%, 240px); height: auto; filter: drop-shadow(0 15px 16px var(--glow)) drop-shadow(0 3px 3px #101e4314); }
+    .variants span { display: flex; align-items: center; gap: 8px; padding: 7px 12px; border-radius: 11px;
+      background: var(--card); border: 1px solid var(--line); font-size: 13px; }
+    .variants b { font: 700 13px "Segoe UI", sans-serif; }
+    .variants button:hover span { border-color: var(--sub); }
+    .variants button[aria-pressed="true"] span { background: var(--tint); border-color: var(--accent); color: var(--accent);
+      box-shadow: inset 0 0 0 .5px var(--accent); }
+    .lockup { display: flex; align-items: center; gap: 14px; }
+    .replay { margin-left: auto; flex: none; gap: 4px; font-size: 12px; color: var(--accent); padding-block: 9px; }
+    .replay:hover { text-decoration: underline; text-underline-offset: 3px; }
+    .replay[hidden] { display: none; }
+    .lockup b { display: block; font-size: 26px; line-height: 1.2; letter-spacing: -.05em; }
+    #selection { color: var(--sub); font-size: 13px; margin-top: 3px; }
+    aside { padding: 30px 32px; border-left: 1px solid var(--line); display: grid; align-content: center; gap: 24px; }
+    h2 { font-size: 15px; letter-spacing: .02em; font-weight: 650; }
+    .choices { display: flex; gap: 10px; margin-top: 12px; }
+    .choices button { flex: 1; padding: 13px 4px; border: 1px solid var(--line); border-radius: 12px; gap: 11px; }
+    .choices button:hover { border-color: var(--sub); }
+    .choices button[aria-pressed="true"] { border-color: var(--accent); background: var(--tint); box-shadow: inset 0 0 0 .5px var(--accent); }
+    .motion { display: grid; grid-template-columns: minmax(0, 1fr) 39%; margin-top: 18px;
+      background: var(--card); box-shadow: var(--shadow); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; }
+    .motion .scene { height: 214px; border: none;
+      background: radial-gradient(ellipse 80% 135% at 95% 13%, transparent 54%, #ffffff18 55%, transparent 80%),
+        linear-gradient(125deg, #1b326f, #4467c7 50%, #91cfff); }
+    [data-theme="dark"] .motion .scene { background-color: #15234d; background-blend-mode: overlay, multiply; }
+    .motion iframe { display: block; border: 0; pointer-events: none; }
+    .motion [hidden] { display: none; }
+    .motion-copy { display: grid; align-content: center; border-left: 1px solid var(--line); padding: 22px 32px; }
+    .motion-actions { display: flex; align-items: center; gap: 20px; margin-top: 18px; font-size: 13px; }
+    .motion-actions a { color: var(--sub); gap: 5px; }
+    .motion-actions a:hover { color: var(--accent); }
+    .mini { position: relative; --page-bg: var(--card); width: min(360px, 88%); height: 170px; background: var(--card); border-radius: 11px;
+      border: 1px solid var(--line); box-shadow: 0 8px 24px #141c4721; overflow: hidden; display: grid; grid-template-columns: 36% auto; }
+    .mini-rail { background: var(--rail); border-right: 1px solid var(--line); padding: 14px 8px; }
+    .mini .brand { font-size: 11px; gap: 5px; padding: 0; }
+    .mini .brand-mark { width: 20px; height: 20px; flex: none; }
+    .mini .brand-intro { position: absolute; }
+    .mini .brand-focus { border-radius: 10px; }
+    .mini .brand-flight { width: 64px; }
+    .mini .brand-mark img, .mini .playing { width: 100%; height: 100%; }
+    .mini-rail span { display: block; font-size: 10px; margin-top: 8px; padding: 4px 7px; color: var(--sub); }
+    .mini-rail span:first-of-type { color: var(--accent); background: var(--tint); border-radius: 5px; }
+    .mini-page { padding: 13px 16px; font-size: 12px; }
+    .mini-page i { display: block; width: 88%; height: 5px; margin: 11px 0; background: var(--line); border-radius: 6px; }
+    .mini-page i:first-of-type { width: 48%; height: 9px; margin-top: 22px; background: var(--accent); opacity: .8; }
+    .mini-page i:last-child { width: 56%; }
+    @media (prefers-reduced-motion: no-preference) {
+      button, .download { transition: background-color .15s, color .15s, border-color .15s, transform .12s; }
+      button:active, .download:active { transform: scale(.98); }
+    }
+    .hint, #description { color: var(--sub); font-size: 13px; margin-top: 11px; line-height: 1.7; }
+    #description { min-height: 3.4em; }
+    .colors button { font-size: 13px; gap: 8px; padding: 9px 4px; border-radius: 10px; }
+    .colors button[hidden] { display: none; }
+    .colors i { width: 19px; height: 19px; border-radius: 50%; background: linear-gradient(135deg, var(--base) 57%, var(--fold) 58%); }
+    .colors [data-color="teal"] i { background: linear-gradient(105deg, #245fe5, #06b18e); }
+    .sizes { border-top: 1px solid var(--line); padding-top: 21px; }
+    .sizes > div { display: flex; justify-content: space-between; align-items: baseline; }
+    #small { color: var(--accent); font-size: 12px; }
+    #small:hover { text-decoration: underline; }
+    .sizes .strip { margin-top: 19px; align-items: end; padding-inline: 2px; }
+    .strip figure { display: grid; justify-items: center; gap: 9px; }
+    figcaption { color: var(--sub); font-size: 12px; font-variant-numeric: tabular-nums; }
+    main > h2 { font-size: 16px; margin: 27px 0 13px; }
+    .examples { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; padding-bottom: 36px; }
+    .examples figure { overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: var(--card); box-shadow: var(--shadow); }
+    .examples figcaption { display: flex; justify-content: space-between; align-items: center; padding: 12px 17px; }
+    figcaption b { color: var(--ink); font-size: 13px; font-weight: 600; }
+    .scene { height: 148px; background: var(--plane); border-bottom: 1px solid var(--line); }
+    .desktop { color: #fff; text-shadow: 0 1px 4px #101337; background: linear-gradient(124deg, #131d6b 0%, #284ec1 44%, #7ebdfc); }
+    .desktop svg { position: absolute; width: 100%; height: 100%; inset: 0; z-index: -1; stroke: none; }
+    .shortcut { display: grid; justify-items: center; gap: 7px; font-size: 12px; font-family: "Segoe UI", sans-serif; }
+    .shortcut img { filter: drop-shadow(0 3px 4px #13124a36); }
+    .taskbar { background: linear-gradient(130deg, #7394db, #b3cff7 42%, #7689ce); }
+    [data-theme="dark"] .taskbar { background: linear-gradient(130deg, #314078, #626cb8, #1c264a); }
+    .bar { width: 100%; height: 51px; display: flex; align-items: center; justify-content: center; gap: 20px;
+      background: var(--bar); border-top: 1px solid #ffffff70; box-shadow: 0 4px 20px #20294e0d; }
+    .running { position: relative; padding: 8px; border-radius: 5px; background: var(--card); box-shadow: 0 1px 2px #1c25431a; }
+    .running::after { content: ""; position: absolute; width: 16px; height: 3px; left: 12px; bottom: 0; background: var(--accent); border-radius: 4px; }
+    .sidebar { align-items: end; background: linear-gradient(135deg, var(--line), var(--plane)); }
+    .window { background: var(--rail); width: 72%; max-width: 246px; height: 124px; padding: 17px 12px 0; box-shadow: 0 4px 26px #1a2a4b17;
+      border: 1px solid var(--line); border-bottom: 0; border-radius: 12px 12px 0 0; }
+    .brand, .nav { display: flex; align-items: center; gap: 9px; }
+    .brand { padding-inline: 6px; font-size: 15px; letter-spacing: -.02em; }
+    .brand svg { margin-left: auto; color: var(--sub); }
+    .nav { margin-top: 15px; padding: 8px 11px; border-radius: 7px; color: var(--accent); background: var(--tint); font-size: 13px; font-weight: 600; }
+    @media (max-width: 1000px) {
+      .sheet, .motion { grid-template-columns: minmax(0, 1fr) 366px; }
+      aside, .motion-copy { padding: 24px; }
+      .window { width: 90%; }
+      .examples { gap: 12px; }
+    }
+    @media (min-width: 801px) and (max-width: 880px) {
+      #previous span { flex-direction: column; gap: 2px; padding-inline: 8px; }
+    }
+    @media (max-width: 800px) {
+      .sheet, .motion, .examples { grid-template-columns: 1fr; }
+      .stage { min-height: 0; grid-template-rows: auto minmax(calc(min(38vw, 186px) + 72px), 1fr); padding-block: 26px; }
+      .variants img, .variants .playing { max-width: 186px; }
+      .variants button { gap: 20px; }
+      aside, .motion-copy { border: 0; border-top: 1px solid var(--line); gap: 18px; }
+      #description { min-height: auto; }
+      header { gap: 10px; min-height: 72px; }
+      header h1 { font-size: 13px; padding-left: 10px; }
+      .themes button { font-size: 0; padding: 8px; gap: 0; }
+      .download { padding: 10px 12px; }
+    }
+    @media (max-width: 540px) {
+      header h1 { display: none; }
+      .choices button { gap: 7px; }
+      .choices { gap: 6px; }
+      .stage { padding: 22px 12px; }
+      .rounds button { padding-inline: 9px; }
+      .cross { width: 9px; height: 9px; }
+      .tl, .bl { left: 12px; }
+      .tr, .br { right: 12px; }
+      .lockup { gap: 9px; flex-wrap: wrap; }
+      .lockup img { width: 45px; height: 45px; }
+      .variants { gap: 4px; }
+      .variants span { padding: 5px 7px; font-size: 12px; gap: 5px; }
+      #previous span { flex-direction: column; gap: 1px; }
+      .lockup b { font-size: 23px; }
+      aside, .motion-copy { padding: 20px 16px; }
+      .mini .brand { font-size: 10px; gap: 3px; }
+      .mini-rail { padding-inline: 5px; }
+      .mini { grid-template-columns: 40% auto; }
+      .strip img { max-width: 100%; height: auto; }
+      .strip { gap: 6px; }
+      header strong { font-size: 18px; }
+      .download svg { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <header class="wrap">
+    <strong>WorkbookLM v0.8.5</strong>
+    <h1>图标与启动预览</h1>
+    <div class="themes" role="group" aria-label="预览背景">
+      <button data-mode="light" aria-pressed="true" aria-label="浅色">
+        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>浅色
+      </button>
+      <button data-mode="dark" aria-pressed="false" aria-label="深色">
+        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/></svg>深色
+      </button>
+    </div>
+    <a id="full" class="download" download>
+      <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>下载 SVG
+    </a>
+  </header>
+  <main class="wrap">
+    <div class="sheet">
+      <div class="stage">
+        <i class="cross tl"></i><i class="cross tr"></i><i class="cross bl"></i><i class="cross br"></i>
+        <div class="rounds" role="group" aria-label="对比方案">
+          <button aria-controls="annotations" aria-pressed="true">折页批注</button>
+          <button aria-controls="refined" aria-pressed="false">C1 / C2</button>
+          <button aria-controls="previous" aria-pressed="false">C / D / E</button>
+        </div>
+        <div id="annotations" class="variants" role="group" aria-label="折页批注" data-selection="note">
+          <button data-shape="note" aria-pressed="true">
+            <img data-icon data-option="note" width="256" height="256" alt="">
+            <span><b>C3</b> 页内批注</span>
+          </button>
+          <button data-shape="reply" aria-pressed="false">
+            <img data-icon data-option="reply" width="256" height="256" alt="">
+            <span><b>C4</b> 页边回复</span>
+          </button>
+        </div>
+        <div id="refined" class="variants" role="group" aria-label="折角练习册" data-selection="bound" hidden>
+          <button data-shape="flat" aria-pressed="false">
+            <img data-icon data-option="flat" width="256" height="256" alt="">
+            <span><b>C1</b> 极简书脊</span>
+          </button>
+          <button data-shape="bound" aria-pressed="false">
+            <img data-icon data-option="bound" width="256" height="256" alt="">
+            <span><b>C2</b> 微露书页</span>
+          </button>
+        </div>
+        <div id="previous" class="variants" role="group" aria-label="上轮草图" data-selection="cover" hidden>
+          <button data-shape="cover" aria-pressed="false">
+            <img data-icon data-option="cover" width="192" height="192" alt="">
+            <span><b>C</b> 折角练习册</span>
+          </button>
+          <button data-shape="curve" aria-pressed="false">
+            <img data-icon data-option="curve" width="192" height="192" alt="">
+            <span><b>D</b> 记忆曲线</span>
+          </button>
+          <button data-shape="dialogue" aria-pressed="false">
+            <img data-icon data-option="dialogue" width="192" height="192" alt="">
+            <span><b>E</b> 对话书页</span>
+          </button>
+        </div>
+      </div>
+      <aside aria-label="当前图标">
+        <section>
+          <div class="lockup">
+            <img data-icon id="hero" width="56" height="56" alt="WorkbookLM 图标">
+            <div><b>WorkbookLM</b><h2 id="selection" aria-live="polite" aria-atomic="true"></h2></div>
+            <button id="replay" class="replay" aria-controls="annotations">
+              <svg width="14" height="14" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3L16 10L5 17Z" fill="currentColor"/></svg>
+              演示批注
+            </button>
+          </div>
+          <p id="description"></p>
+        </section>
+        <section>
+          <h2 id="colorTitle">配色</h2>
+          <div class="choices colors" role="group" aria-labelledby="colorTitle">
+            <button data-color="teal" aria-pressed="true"><i></i><span>蓝青</span></button>
+            <button data-color="blue" aria-pressed="false"><i></i><span>钴蓝</span></button>
+            <button data-color="ink" aria-pressed="false"><i></i><span>墨蓝</span></button>
+            <button data-color="red" aria-pressed="false"><i></i><span>朱红</span></button>
+          </div>
+        </section>
+        <section class="sizes">
+          <div><h2>实际尺寸</h2><a id="small" download>下载小尺寸 SVG</a></div>
+          <div class="strip">
+            <figure><img data-icon width="16" height="16" alt=""><figcaption>16 px</figcaption></figure>
+            <figure><img data-icon width="24" height="24" alt=""><figcaption>24 px</figcaption></figure>
+            <figure><img data-icon width="32" height="32" alt=""><figcaption>32 px</figcaption></figure>
+            <figure><img data-icon width="48" height="48" alt=""><figcaption>48 px</figcaption></figure>
+            <figure><img data-icon width="64" height="64" alt=""><figcaption>64 px</figcaption></figure>
+          </div>
+          <p class="hint" id="hint"></p>
+        </section>
+      </aside>
+    </div>
+    <noscript>请在浏览器中启用 JavaScript 以查看和切换图标。</noscript>
+    <section class="motion" aria-labelledby="motionTitle">
+      <div class="scene">
+        <iframe id="startup" title="WorkbookLM 翻页循环" width="192" height="192" tabindex="-1"
+          sandbox src="../../../resources/icon/startup.html"></iframe>
+        <div class="mini" id="loaded" aria-label="主界面示意" hidden>
+          <div class="mini-rail">
+            <div class="brand">
+              <div class="brand-mark"><img data-icon width="32" height="32" alt=""></div>
+              <b class="brand-name">WorkbookLM</b>
+            </div>
+            <span>笔记本</span><span>题库</span><span>知识点</span>
+          </div>
+          <div class="mini-page"><b>笔记本</b><i></i><i></i><i></i><i></i><i></i></div>
+          <div class="brand-intro" aria-hidden="true" hidden>
+            <div class="brand-focus"></div>
+            <div class="brand-flight"><img data-icon width="64" height="64" alt=""></div>
+          </div>
+        </div>
+      </div>
+      <div class="motion-copy">
+        <h2 id="motionTitle">启动预览</h2>
+        <p class="hint">书页每 0.9 秒翻动一次。选中 C3 或 C4 后点「模拟就绪」，看图标飞入左上角、蓝青色高光带出品牌名。鼠标移到小图标上可原地重播。</p>
+        <div class="motion-actions">
+          <button class="download" id="simulate" aria-controls="startup loaded">模拟就绪</button>
+          <a href="../../../resources/icon/startup.html" target="_blank" rel="noopener">单独看动画
+            <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16 19 5m-9 0h9v9M6 6H4v14h14v-2"/></svg>
+          </a>
+        </div>
+      </div>
+    </section>
+    <h2>应用场景</h2>
+    <div class="examples">
+      <figure>
+        <div class="scene desktop">
+          <svg aria-hidden="true" viewBox="0 0 360 148" preserveAspectRatio="xMidYMid slice">
+            <defs>
+              <linearGradient id="wave" x1=".15" x2=".8" y1=".1" y2=".8">
+                <stop stop-color="#98eeff"/><stop offset=".3" stop-color="#5aafff"/><stop offset="1" stop-color="#16297e"/>
+              </linearGradient>
+              <linearGradient id="edge" x1=".6" x2=".35" y1=".65" y2=".2">
+                <stop stop-color="#21319b"/><stop offset=".65" stop-color="#4147e6"/><stop offset="1" stop-color="#80c6ff"/>
+              </linearGradient>
+            </defs>
+            <path fill="url(#wave)" d="M-40 111C74 120 93-64 228-9C90 36 128 174-40 174Z"/>
+            <path fill="url(#wave)" d="M100 162C305 124 206 89 382-26V178H100Z"/>
+            <path fill="url(#edge)" d="M160 187C284 166 287 75 382 54V180Z"/>
+          </svg>
+          <div class="shortcut"><img data-icon width="48" height="48" alt="">WorkbookLM</div>
+        </div>
+        <figcaption><b>桌面</b>48 px</figcaption>
+      </figure>
+      <figure>
+        <div class="scene taskbar">
+          <div class="bar">
+            <svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22" style="fill:#2086f7;stroke:none"><path d="M0 0h10v10H0zM12 0h10v10H12zM0 12h10v10H0zM12 12h10v10H12z"/></svg>
+            <svg aria-hidden="true" width="23" height="23" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="M16 16l5 5"/></svg>
+            <svg aria-hidden="true" width="25" height="25" viewBox="0 0 24 24" style="stroke:none"><path fill="#f4ac1c" d="M1 5Q1 3 3 3H9L12 6H21Q23 6 23 8V18Q23 21 20 21H4Q1 21 1 18Z"/><rect fill="#fff" x="3" y="7" width="18" height="10" rx="1"/><rect fill="#ffda5b" x="1" y="9" width="22" height="11" rx="2"/><path fill="#187cec" d="M8 17H16V21H8Z"/></svg>
+            <div class="running"><img data-icon width="24" height="24" alt=""></div>
+          </div>
+        </div>
+        <figcaption><b>任务栏</b>24 px</figcaption>
+      </figure>
+      <figure>
+        <div class="scene sidebar">
+          <div class="window">
+            <div class="brand">
+              <img data-icon width="32" height="32" alt="">WorkbookLM
+              <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24"><path d="M12 7l-5 5 5 5m6-10-5 5 5 5"/></svg>
+            </div>
+            <div class="nav">
+              <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24"><path d="M2 4q5-2 10 1 5-3 10-1v15q-5-2-10 1-5-3-10-1ZM12 5v15"/></svg>题库
+            </div>
+          </div>
+        </div>
+        <figcaption><b>应用侧栏</b>32 px</figcaption>
+      </figure>
+    </div>
+  </main>
+  <!-- C3 和 C4 从下向上叠放完整封底、批注页、折起的纸页和记忆曲线。16–24 px 合并笔画。 -->
+  <template id="master">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="WorkbookLM">
+      <defs>
+        <linearGradient data-for="note note-small reply reply-small flat flat-small bound bound-small cover cover-small curve curve-small" id="tile" x1=".18" y1="0" x2=".78" y2="1">
+          <stop stop-color="#418cff"/><stop offset=".5" stop-color="#2865f2"/><stop offset="1" stop-color="#153bbb"/>
+        </linearGradient>
+        <linearGradient data-for="note note-small reply reply-small flat flat-small bound bound-small cover cover-small curve curve-small" id="rim" x1=".2" y1="0" x2=".7" y2="1">
+          <stop stop-color="#fff" stop-opacity=".46"/><stop offset=".45" stop-color="#fff" stop-opacity=".04"/><stop offset="1" stop-color="#101547" stop-opacity=".22"/>
+        </linearGradient>
+        <radialGradient data-for="flat bound cover cover-small curve curve-small" id="starGlow">
+          <stop stop-color="#5afff2" stop-opacity=".55"/><stop offset="1" stop-color="#60fff3" stop-opacity="0"/>
+        </radialGradient>
+        <linearGradient data-for="teal" id="signature" x1="0" y1="0" x2="1" y2="0">
+          <stop stop-color="#245fe5"/><stop offset=".42" stop-color="#137bcd"/><stop offset="1" stop-color="#06b18e"/>
+        </linearGradient>
+        <linearGradient data-for="teal" id="notePage" x1=".2" y1="0" x2=".98" y2=".54">
+          <stop stop-color="#2364e8"/><stop offset=".48" stop-color="#118dae"/><stop offset="1" stop-color="#05b695"/>
+        </linearGradient>
+        <linearGradient data-for="note reply flat bound" id="spine" x1="0" y1="0" x2="1" y2="0">
+          <stop stop-color="#92abdc"/><stop offset=".16" stop-color="#c7daf9"/><stop offset=".37" stop-color="#f0f7ff"/><stop offset=".86" stop-color="#cfe1fa"/><stop offset="1" stop-color="#bdd5f3"/>
+        </linearGradient>
+        <linearGradient data-for="note reply bound" id="backCover" x1="0" y1="0.5" x2="1" y2="0.5">
+          <stop stop-color="#93aede"/><stop offset=".2" stop-color="#91afd9"/><stop offset=".89" stop-color="#a8c7ed"/><stop offset="1" stop-color="#c3dcff"/>
+        </linearGradient>
+        <linearGradient data-for="note reply bound" id="pages" x1="0" y1="0" x2="0" y2="1">
+          <stop stop-color="#657daa"/><stop offset=".42" stop-color="#aac2e2"/><stop offset=".7" stop-color="#f9fbff"/><stop offset=".75" stop-color="#e3edff"/><stop offset=".77" stop-color="#d0deef"/><stop offset="1" stop-color="#f6faff"/>
+        </linearGradient>
+        <linearGradient data-for="flat flat-small bound bound-small" id="pen" x1="0" y1=".76" x2=".98" y2=".26">
+          <stop stop-color="#123ccf"/><stop offset=".33" stop-color="#2560f7"/><stop offset=".61" stop-color="#1083da"/><stop offset=".88" stop-color="#00afa1"/><stop offset="1" stop-color="#0ac29d"/>
+        </linearGradient>
+        <linearGradient data-for="flat flat-small bound bound-small" id="fold" x1=".08" y1=".86" x2=".66" y2=".31">
+          <stop stop-color="#089ca3"/><stop offset=".54" stop-color="#21d2b0"/><stop offset=".9" stop-color="#5af4cf"/><stop offset="1" stop-color="#95ffe2"/>
+        </linearGradient>
+        <linearGradient data-for="note reply" id="curlShade" x1=".18" y1=".27" x2=".6" y2=".96">
+          <stop stop-color="#31487e" stop-opacity=".23"/><stop offset="1" stop-color="#31487e" stop-opacity=".09"/>
+        </linearGradient>
+        <linearGradient data-for="note reply" id="roll" x1=".08" y1=".94" x2=".58" y2=".28">
+          <stop stop-color="#c8d5e9"/><stop offset=".88" stop-color="#fcfdff"/><stop offset="1" stop-color="#ffffff"/>
+        </linearGradient>
+        <path id="notebook" data-for="note reply" d="M66 35H191Q211 35 211 55V202Q211 221 192 221H63Q45 221 45 204V56Q45 35 66 35Z"/>
+        <path id="notebookSmall" data-for="note-small reply-small" d="M62 32H195Q216 32 216 53V202Q216 224 194 224H62Q40 224 40 202V54Q40 32 62 32Z"/>
+        <path id="shell" data-for="flat bound" d="M66 35H154L211 92V202Q211 221 192 221H63Q45 221 45 204V56Q45 35 66 35Z"/>
+        <path id="shellSmall" data-for="flat-small bound-small" d="M62 32H156L216 89V202Q216 224 194 224H62Q40 224 40 202V54Q40 32 62 32Z"/>
+        <linearGradient data-for="cover cover-small" id="binding" x1="0.5" y1="0" x2="0.5" y2="1">
+          <stop offset="0" stop-color="#e6f3ff"/><stop offset="1" stop-color="#c4d8ff"/>
+        </linearGradient>
+        <linearGradient data-for="cover cover-small" id="crease" x1="0" y1="0.9" x2="1" y2="0">
+          <stop offset="0" stop-color="#16a99f"/><stop offset="0.5" stop-color="#35d9bf"/><stop offset="1" stop-color="#80fff7"/>
+        </linearGradient>
+        <linearGradient data-for="cover cover-small" id="stamp" x1="0" y1="0.46" x2="1" y2="0.54">
+          <stop offset="0" stop-color="#2449da"/><stop offset="0.333" stop-color="#256cfc"/><stop offset="0.667" stop-color="#0baecb"/><stop offset="1" stop-color="#0cbea0"/>
+        </linearGradient>
+        <linearGradient data-for="note note-small reply reply-small flat flat-small bound bound-small cover cover-small" id="leaf" x1="0.2" y1="0.1" x2="0.7" y2="1">
+          <stop offset="0" stop-color="#ffffff"/><stop offset="0.5" stop-color="#fafcff"/><stop offset="1" stop-color="#eef6ff"/>
+        </linearGradient>
+        <linearGradient data-for="curve curve-small" id="wave" x1="0" y1="0.8" x2="1" y2="0.35">
+          <stop offset="0" stop-color="#ffffff"/><stop offset="0.25" stop-color="#e8faff"/><stop offset="0.5" stop-color="#58d6ff"/><stop offset="0.75" stop-color="#49e8d6"/><stop offset="1" stop-color="#82ffc7"/>
+        </linearGradient>
+        <linearGradient data-for="dialogue dialogue-small" id="base" x1="0.05" y1="0.25" x2="0.7" y2="0.85">
+          <stop offset="0" stop-color="#7970fe"/><stop offset="0.5" stop-color="#5835eb"/><stop offset="1" stop-color="#3013a2"/>
+        </linearGradient>
+        <linearGradient data-for="dialogue dialogue-small" id="right" x1="0.94" y1="0.05" x2="0.07" y2="0.95">
+          <stop offset="0" stop-color="#b3f4ff"/><stop offset="0.5" stop-color="#57d7ff"/><stop offset="1" stop-color="#4b7fff"/>
+        </linearGradient>
+        <linearGradient data-for="dialogue dialogue-small" id="left" x1="0.04" y1="0.08" x2="0.94" y2="0.92">
+          <stop offset="0" stop-color="#66ecff"/><stop offset="0.5" stop-color="#459bff"/><stop offset="1" stop-color="#4937ec"/>
+        </linearGradient>
+        <linearGradient data-for="dialogue dialogue-small" id="lit" x1="0.95" y1="0.12" x2="0.1" y2="0.6">
+          <stop offset="0" stop-color="#e3f4ff"/><stop offset="0.5" stop-color="#fcffff"/><stop offset="1" stop-color="#b1edff"/>
+        </linearGradient>
+        <g id="spark" data-for="flat bound cover cover-small curve curve-small">
+          <circle r="33" fill="url(#starGlow)"/>
+          <path d="M-1-19Q0-23 1-19C4-6 6-4 19-1Q23 0 19 1C6 4 4 6 1 19Q0 23-1 19C-4 6-6 4-19 1Q-23 0-19-1C-6-4-4-6-1-19Z"/>
+        </g>
+        <path id="curveInk" data-for="note reply flat bound curve" d="M29 99C24 74 54 70 60 93C74 146 83 172 93 172C102 172 105 94 133 94C159 94 159 144 169 144C181 144 186 105 205 74Q208 68 209 74C203 132 194 174 169 174C144 174 141 124 133 124C124 124 124 203 93 203C62 203 43 152 29 99Z"/>
+      </defs>
+      <g data-for="note note-small reply reply-small flat flat-small bound bound-small cover cover-small curve curve-small">
+        <rect width="256" height="256" rx="60" fill="url(#tile)"/>
+        <rect x="1" y="1" width="254" height="254" rx="59" fill="none" stroke="url(#rim)" stroke-width="2"/>
+      </g>
+      <g data-for="note reply">
+        <use href="#notebook" fill="#0c1d59" opacity=".2" transform="translate(0 5)"/>
+        <use href="#notebook" fill="url(#backCover)"/>
+        <path fill="url(#pages)" d="M66 199H208V201Q208 217 192 217H65C57 217 54 215 54 211S57 199 65 199Z"/>
+        <path data-fill="sheet" d="M109 35H191Q211 35 211 55V118H109Z"/>
+      </g>
+      <g data-for="note" class="annotation">
+        <path data-fill="answer" d="M140 38H191Q208 38 208 55V116H140Z"/>
+        <g fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round">
+          <path d="M162 51H194"/>
+          <path d="M180 66H194"/>
+        </g>
+      </g>
+      <g data-for="reply" class="annotation">
+        <path fill="#1c3159" opacity=".15" d="M140 48H211V79H208L199 87V79H140Z"/>
+        <path data-fill="answer" d="M139 42H216Q228 42 228 54V64Q228 76 216 76H207L197 85Q196 86 196 84V76H139Z"/>
+        <g fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round">
+          <path d="M166 52.5H214"/>
+          <path d="M178 66H202"/>
+        </g>
+      </g>
+      <g data-for="note reply">
+        <path class="front-page" fill="url(#leaf)"/>
+        <path fill="url(#spine)" d="M66 35H70V206H62C51 206 46 209 48 214Q45 210 45 204V56Q45 35 66 35Z"/>
+        <path stroke="#89a8d6" stroke-opacity=".5" stroke-width="1.4" d="M70 35V206"/>
+        <path class="curl-shadow" fill="url(#curlShade)"/>
+        <path class="curl" fill="url(#roll)"/>
+        <use href="#curveInk" data-fill="writing" transform="translate(66.5 54) scale(.604 .63)"/>
+      </g>
+      <g data-for="note-small reply-small">
+        <use href="#notebookSmall" data-fill="edge"/>
+        <path data-fill="sheet" d="M100 32H195Q216 32 216 53V111H100Z"/>
+      </g>
+      <g data-for="note-small">
+        <path data-fill="answer" d="M128 33H190Q215 33 215 56V112H128Z"/>
+        <path stroke="#fff" stroke-width="10.5" stroke-linecap="round" d="M162 56H195"/>
+      </g>
+      <g data-for="reply-small">
+        <path data-fill="answer" d="M127 36H218Q235 36 235 53V64Q235 81 218 81H210L196 91V81H127Z"/>
+        <path stroke="#fff" stroke-width="11.5" stroke-linecap="round" d="M166 57H216"/>
+      </g>
+      <g data-for="note-small reply-small">
+        <path fill="url(#leaf)" d="M62 32H126Q146 67 216 89V186Q216 208 194 208H60Q48 208 44 214Q40 210 40 202V54Q40 32 62 32Z"/>
+        <path data-fill="spineSmall" d="M62 32V208H60Q48 208 44 214Q40 210 40 202V54Q40 32 62 32Z"/>
+        <path data-fill="turnSmall" d="M126 32Q146 67 216 89Q196 86 146 91Q116 94 124 63Z"/>
+        <path data-fill="writing" d="M70 104C65 87 86 81 91 97C101 135 104 156 109 156C116 156 116 99 136 99C154 99 157 141 163 141C171 141 183 104 198 98Q204 96 203 104C197 137 184 168 163 168C145 168 140 127 136 127C131 127 130 185 109 185C88 185 80 144 70 104Z"/>
+      </g>
+      <g data-for="flat bound">
+        <use href="#shell" fill="#0c1d59" opacity=".2" transform="translate(0 5)"/>
+      </g>
+      <g data-for="flat">
+        <use href="#shell" fill="url(#leaf)"/>
+        <path fill="url(#spine)" d="M66 35H70V221H63Q45 221 45 204V56Q45 35 66 35Z"/>
+        <path stroke="#89a8d6" stroke-opacity=".5" stroke-width="1.4" d="M70 35V221"/>
+      </g>
+      <g data-for="bound">
+        <use href="#shell" fill="url(#backCover)"/>
+        <path fill="url(#pages)" d="M66 199H208V201Q208 217 192 217H65C57 217 54 215 54 211S57 199 65 199Z"/>
+        <path fill="url(#leaf)" d="M66 35H154L211 92V188Q211 206 193 206H62C51 206 46 209 48 214Q45 210 45 204V56Q45 35 66 35Z"/>
+        <path fill="url(#spine)" d="M66 35H70V206H62C51 206 46 209 48 214Q45 210 45 204V56Q45 35 66 35Z"/>
+        <path stroke="#89a8d6" stroke-opacity=".5" stroke-width="1.4" d="M70 35V206"/>
+      </g>
+      <g data-for="flat bound">
+        <path fill="#4764af" opacity=".17" d="M154 35L211 92Q194 92 165 100Q145 105 148 87Z"/>
+        <path fill="url(#fold)" d="M154 35L211 92C202 89 187 90 173 92C155 94 149 87 152 69Q155 49 154 35Z"/>
+        <use href="#spark" fill="#c6fff1" transform="translate(199 54) scale(.86)"/>
+        <use href="#curveInk" fill="url(#pen)" transform="translate(66.5 54) scale(.604 .63)"/>
+      </g>
+      <g data-for="flat-small">
+        <use href="#shellSmall" fill="url(#leaf)"/>
+        <path fill="#c7daf5" d="M62 32V224Q40 224 40 202V54Q40 32 62 32Z"/>
+      </g>
+      <g data-for="bound-small">
+        <use href="#shellSmall" fill="#a8c4e9"/>
+        <path fill="url(#leaf)" d="M62 32H156L216 89V186Q216 208 194 208H60Q48 208 44 214Q40 210 40 202V54Q40 32 62 32Z"/>
+        <path fill="#c7daf5" d="M62 32V208H60Q48 208 44 214Q40 210 40 202V54Q40 32 62 32Z"/>
+      </g>
+      <g data-for="flat-small bound-small">
+        <path fill="url(#fold)" d="M156 32L216 89Q198 86 176 89Q152 92 154 70Z"/>
+        <path fill="#cefff4" d="M201 19Q206 39 226 44Q206 49 201 69Q196 49 176 44Q196 39 201 19Z"/>
+        <path fill="url(#pen)" d="M70 104C65 87 86 81 91 97C101 135 104 156 109 156C116 156 116 99 136 99C154 99 157 141 163 141C171 141 183 104 198 98Q204 96 203 104C197 137 184 168 163 168C145 168 140 127 136 127C131 127 130 185 109 185C88 185 80 144 70 104Z"/>
+      </g>
+      <g data-for="cover">
+        <path fill="#132a99" opacity=".3" transform="translate(0 5)" d="M75 38H150L207 95V194Q207 219 182 219H75Q49 219 49 193V63Q49 38 75 38Z"/>
+        <path fill="url(#leaf)" d="M75 38H150L207 95V194Q207 219 182 219H75Q49 219 49 193V63Q49 38 75 38Z"/>
+        <path fill="url(#binding)" d="M75 38H84V219H75Q49 219 49 193V63Q49 38 75 38Z"/>
+        <path stroke="#a0c0fb" fill="none" stroke-width="5.5" stroke-linecap="round" d="M62 77h9m-9 51h9m-9 51h9"/>
+        <path fill="#9fb6d9" opacity=".4" d="M150 38L207 95Q186 102 158 106Q142 108 144 93Z"/>
+        <path fill="url(#crease)" d="M150 38L207 95H165Q148 95 149 79Z"/>
+        <path d="M102 126 C110 155 116 178 124 178 C133 178 134 138 143 138 C153 138 154 165 162 165 Q172 165 184 117" fill="none" stroke="url(#stamp)" stroke-linecap="round" stroke-width="13.5"/>
+        <g transform="translate(197 49) scale(0.8)"><use href="#spark" fill="#aaffed"/></g>
+      </g>
+      <g data-for="cover-small">
+        <path fill="#132a99" opacity=".3" transform="translate(0 5)" d="M75 38H150L207 95V194Q207 219 182 219H75Q49 219 49 193V63Q49 38 75 38Z"/>
+        <path fill="url(#leaf)" d="M75 38H150L207 95V194Q207 219 182 219H75Q49 219 49 193V63Q49 38 75 38Z"/>
+        <path fill="url(#binding)" d="M75 38H76V219H75Q49 219 49 193V63Q49 38 75 38Z"/>
+        <path fill="url(#crease)" d="M150 38L207 95H165Q148 95 149 79Z"/>
+        <path d="M102 126 C110 155 116 178 124 178 C133 178 134 138 143 138 C153 138 154 165 162 165 Q172 165 184 117" fill="none" stroke="url(#stamp)" stroke-linecap="round" stroke-width="18"/>
+        <g transform="translate(197 49) scale(1)"><use href="#spark" fill="#aaffed"/></g>
+      </g>
+      <g data-for="curve">
+        <g fill="#10288b" opacity=".28" transform="translate(0 6)"><use href="#curveInk"/></g>
+        <g fill="url(#wave)"><use href="#curveInk"/></g>
+        <g transform="translate(208 56) scale(0.9)"><use href="#spark" fill="#aaffed"/></g>
+      </g>
+      <g data-for="curve-small">
+        <path d="M42 92 C58 154 72 189 90 189 C111 189 110 108 132 108 C153 108 151 161 170 161 Q187 161 204 88" stroke-width="35" stroke-linecap="round" fill="none" stroke="url(#wave)"/>
+        <g transform="translate(205 51) scale(1.2)"><use href="#spark" fill="#aaffed"/></g>
+      </g>
+      <g data-for="dialogue">
+        <path fill="url(#base)" d="M8 68Q8 52 24 52L128 78L232 52Q248 52 248 68V170Q248 187 230 187Q182 185 138 202Q129 206 119 202L102 197L60 229Q50 236 50 226V188L24 187Q8 186 8 172Z"/>
+      </g>
+      <g data-for="dialogue-small">
+        <path fill="url(#base)" d="M8 68Q8 52 24 52L128 78L232 52Q248 52 248 68V170Q248 187 230 187Q182 185 138 202Q129 206 119 202L102 197L54 237Q43 246 43 234V188L24 187Q8 186 8 172Z"/>
+      </g>
+      <g data-for="dialogue dialogue-small">
+        <path fill="url(#left)" d="M128 195V61Q97 28 32 27Q24 27 24 36V151Q24 160 33 160Q91 160 128 195Z"/>
+        <path fill="url(#right)" d="M128 195V61Q159 28 224 27Q232 27 232 36V151Q232 160 223 160Q165 160 128 195Z"/>
+        <path fill="url(#lit)" d="M128 195V61Q146 32 185 14Q194 10 194 19V122Q194 131 186 135Q147 154 128 195Z"/>
+      </g>
+    </svg>
+  </template>
+  <!-- 仅在演示时临时加入遮罩。下载图标和任务栏示意始终是完整的静态图案。 -->
+  <template id="writingMask">
+    <svg xmlns="http://www.w3.org/2000/svg">
+      <mask id="trace" maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256">
+        <path fill="none" stroke="white" stroke-width="40" stroke-linecap="round" stroke-dasharray="368"
+          d="M44 94C58 148 72 187.5 93 187.5C113 187.5 115 109 133 109C150 109 152 159 169 159C187.5 159 194.5 118 208 72"/>
+      </mask>
+    </svg>
+  </template>
+  <script>
+    const palettes = {
+      blue: {
+        names: ['钴蓝', '蓝紫'], tile: ['#418cff', '#2865f2', '#153bbb'], binding: ['#e6f3ff', '#c4d8ff'],
+        base: ['#7970fe', '#5835eb', '#3013a2'], right: ['#b3f4ff', '#57d7ff', '#4b7fff'],
+        left: ['#66ecff', '#459bff', '#4937ec'], lit: ['#e3f4ff', '#fcffff', '#b1edff']
+      },
+      ink: {
+        names: ['墨蓝', '青绿'], tile: ['#243f67', '#111d36', '#060c1b'], binding: ['#e8eeff', '#bdcae7'],
+        base: ['#267089', '#027b77', '#073453'], right: ['#c5fff7', '#37edbc', '#13be9a'],
+        left: ['#e8fcff', '#7cf6ea', '#138ead'], lit: ['#eeffff', '#fcffff', '#9df9ce']
+      },
+      violet: {
+        names: ['暮紫', '橙红'], tile: ['#987afa', '#7044ee', '#3d1fa3'], binding: ['#eee6ff', '#d4c4ff'],
+        base: ['#632319', '#b41c18', '#8c1717'], right: ['#ffd483', '#ff793c', '#fc3e2e'],
+        left: ['#ffb136', '#ff6a24', '#d72b26'], lit: ['#fff5bf', '#fff7e3', '#ffcb47']
+      }
+    };
+    const paper = {
+      tile: palettes.ink.tile, sheet: '#e2eafb', edge: '#a8c4e9', spineSmall: '#c7daf5', turnSmall: '#b5c8e7'
+    };
+    const annotationPalettes = {
+      teal: { ...paper, names: ['蓝青'], writing: 'url(#signature)', answer: 'url(#notePage)' },
+      blue: { ...paper, names: ['钴蓝'], writing: '#244fda', answer: '#2b51d2' },
+      ink: { ...paper, names: ['墨蓝'], writing: '#1c3054', answer: '#355ad8' },
+      red: {
+        names: ['朱红'], tile: ['#3b4151', '#1f232e', '#0f121a'], writing: '#263146', answer: '#d74435',
+        sheet: '#ece6e1', edge: '#bebbc0', spineSmall: '#e6e4e6', turnSmall: '#cbc8c8',
+        spine: ['#9fa2b1', '#e3e0e3', '#fcfbfc', '#e6e4e6', '#d5d4d8'],
+        leaf: ['#fffefa', '#fffcf7', '#f5f3ed'], roll: ['#c8cbd6', '#fcfdff', '#ffffff'],
+        curlShade: ['#413735', '#413735'], backCover: ['#666776', '#bebbc0', '#bebbc0', '#d8d5dc'],
+        pages: ['#666776', '#bebbc0', '#fffefc', '#f3f2ed', '#d8d5dc', '#fcfcfa']
+      }
+    };
+    const concepts = {
+      note: {
+        description: '记忆曲线写成一个 W。收笔时书角翻起，露出 AI 写在下一页的两行批注。',
+        hint: '16 和 24 px 把两行字合成一笔，保留完整的圆书角。'
+      },
+      reply: {
+        description: '你在页边提问。W 收笔，纸角翻起，AI 的回复从下一页探出来。',
+        hint: '16 和 24 px 加宽批注，只留一行，给 W 留出空隙。'
+      },
+      flat: {
+        description: '白色封面一直延伸到底边，书脊旁只留一道压痕。W 收笔时渐细，指向薄荷绿的折角。',
+        hint: '16 和 24 px 加宽 W，省去书脊压痕和折角阴影。'
+      },
+      bound: {
+        description: '书脊在左下角回弯，封面下露出一线纸页。W 的最后一笔向上收尖，指向折角上方的星光。',
+        hint: '16 和 24 px 加宽 W，把叠页合成一条浅色边。'
+      },
+      cover: {
+        description: '右上角沿着折痕掀起，露出一点光。白色封面上的 W 像一笔写下的签名。',
+        hint: '16 和 24 px 隐去装订孔，加厚封面的 W。'
+      },
+      curve: {
+        description: '第二个低谷比第一个高，像每次复习后记得更久。笔画在收尾处变细，连到一颗小星。',
+        hint: '16 和 24 px 加粗曲线，让 W 和笔尖的光点都看得清。'
+      },
+      dialogue: {
+        description: '书封左下角延伸出一个小尖角，翻开的练习册也像一条对话气泡。中间的白页可以直接翻动。',
+        hint: '16 和 24 px 放大书封的尖角，保留对白轮廓。'
+      }
+    };
+    const state = { shape: 'note', color: 'teal', mode: 'light' };
+    const find = selector => document.querySelector(selector);
+
+    // 0 时纸页与书的圆角重合，1 时露出整条批注。纸面、卷边与阴影共用一条折线。
+    function drawCorner(svg, lift) {
+      const mix = (closed, open) => closed + (open - closed) * lift;
+      const top = mix(191, 137);
+      const edge = `${top} 35C${mix(204.33, 146)} ${mix(35, 57)} ${mix(211, 178)} ${mix(41.67, 79)} 211 ${mix(55, 92)}`;
+      // 纸角合起时，反面的曲线沿原路返回，阴影也一起收进纸边。
+      const back = (x1, y1, x2, y2) => `M${edge}C${mix(211, x1)} ${mix(41.67, y1)} ${mix(204.33, x2)} ${mix(35, y2)}`;
+      const point = (x, y) => `${mix(191, x)} ${mix(35, y)}`;
+      svg.querySelector('.front-page').setAttribute('d',
+        `M66 35L${edge}V188Q211 206 193 206H62C51 206 46 209 48 214Q45 210 45 204V56Q45 35 66 35Z`);
+      svg.querySelector('.curl-shadow').setAttribute('d',
+        `${back(191, 88, 162, 98)} ${point(143, 98)}Q${point(123, 97)} ${point(130, 73)}Z`);
+      svg.querySelector('.curl').setAttribute('d',
+        `${back(191, 87, 173, 88)} ${point(157, 91)}Q${point(127, 95)} ${point(132, 71)}Q${point(137, 46)} ${top} 35Z`);
+    }
+
+    function makeIcon(variant, palette) {
+      const svg = document.importNode(find('#master').content.querySelector('svg'), true);
+      svg.querySelectorAll('[data-for]').forEach(layer => {
+        if (layer.dataset.for.split(' ').includes(variant) ||
+            (layer.dataset.for === 'teal' && palette === annotationPalettes.teal)) layer.removeAttribute('data-for');
+        else layer.remove();
+      });
+      const size = variant.endsWith('-small') ? 24 : 512;
+      svg.setAttribute('width', size);
+      svg.setAttribute('height', size);
+      svg.querySelectorAll('linearGradient').forEach(gradient => {
+        if (size === 24 && gradient.id === 'signature') {
+          gradient.querySelectorAll('stop').forEach((stop, i) => stop.setAttribute('stop-color', ['#1f56db', '#106ec4', '#00977f'][i]));
+          gradient.querySelector('stop[offset=".42"]').setAttribute('offset', '.45');
+        }
+        const colors = palette[gradient.id];
+        if (colors) gradient.querySelectorAll('stop').forEach((stop, i) => stop.setAttribute('stop-color', colors[i]));
+      });
+      svg.querySelectorAll('[data-fill]').forEach(layer => {
+        layer.setAttribute('fill', palette[layer.dataset.fill]);
+        layer.removeAttribute('data-fill');
+      });
+      if (variant === 'note' || variant === 'reply') drawCorner(svg, 1);
+      return svg;
+    }
+
+    const urls = new Map();
+    function iconUrl(variant, palette) {
+      const key = variant + '-' + state.color;
+      if (urls.has(key)) return urls.get(key);
+      const svg = makeIcon(variant, palette);
+      const xml = new XMLSerializer().serializeToString(svg).replace(/\n\s*\n/g, '\n');
+      const url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(xml);
+      urls.set(key, url);
+      return url;
+    }
+
+    function render() {
+      stopReplay();
+      resetScene();
+      const { shape } = state;
+      const choice = find('[data-shape="' + shape + '"]');
+      const group = choice.closest('.variants');
+      group.dataset.selection = shape;
+      const annotated = group.id === 'annotations';
+      const colors = annotated ? annotationPalettes : palettes;
+      if (!colors[state.color]) state.color = state.color === 'teal' ? 'ink' : annotated ? 'red' : 'violet';
+      const color = state.color;
+      const palette = colors[color];
+      const book = shape === 'dialogue';
+      const keys = Object.keys(colors);
+      document.querySelectorAll('[data-color]').forEach((button, i) => {
+        const key = keys[i];
+        button.hidden = !key;
+        if (!key) { button.setAttribute('aria-pressed', 'false'); return; }
+        const sample = colors[key];
+        button.dataset.color = key;
+        button.setAttribute('aria-pressed', String(key === color));
+        button.querySelector('span').textContent = sample.names[book ? 1 : 0];
+        button.style.setProperty('--base', annotated ? sample.writing : book ? sample.base[1] : sample.tile[1]);
+        button.style.setProperty('--fold', annotated ? sample.answer : book ? sample.right[1] : '#49e8d6');
+      });
+      document.documentElement.style.setProperty('--glow', palette[book ? 'base' : 'tile'][2] + '35');
+      find('#replay').hidden = !annotated;
+      find('#description').textContent = concepts[shape].description;
+      find('#hint').textContent = concepts[shape].hint;
+      const title = choice.querySelector('span').textContent + ' · ' + palette.names[book ? 1 : 0];
+      find('#selection').textContent = title;
+      find('#hero').alt = 'WorkbookLM · ' + title;
+      const full = iconUrl(shape, palette);
+      const small = iconUrl(shape + '-small', palette);
+      group.querySelectorAll('[data-option]').forEach(img => { img.src = iconUrl(img.dataset.option, palette); });
+      document.querySelectorAll('[data-icon]:not([data-option])').forEach(img => {
+        img.src = Number(img.getAttribute('width')) <= 24 ? small : full;
+      });
+      find('#favicon').href = small;
+      const filename = 'WorkbookLM-' + shape + '-' + color;
+      find('#full').href = full;
+      find('#full').download = filename + '.svg';
+      find('#small').href = small;
+      find('#small').download = filename + '-small.svg';
+    }
+
+    for (const key of Object.keys(state)) {
+      const choices = document.querySelectorAll('[data-' + key + ']');
+      choices.forEach(button => button.addEventListener('click', () => {
+        state[key] = button.dataset[key];
+        choices.forEach(choice => choice.setAttribute('aria-pressed', String(choice === button)));
+        if (key === 'mode') document.documentElement.dataset.theme = state.mode;
+        else render();
+      }));
+    }
+    // 每组草图保留上次选中的图标。
+    const rounds = document.querySelectorAll('.rounds button');
+    rounds.forEach(button => button.addEventListener('click', () => {
+      const selected = document.getElementById(button.getAttribute('aria-controls'));
+      if (!selected.hidden) return;
+      rounds.forEach(tab => tab.setAttribute('aria-pressed', String(tab === button)));
+      document.querySelectorAll('.variants').forEach(group => { group.hidden = group !== selected; });
+      selected.querySelector('[data-shape="' + selected.dataset.selection + '"]').click();
+    }));
+
+    // 两张演示图各用独立的 SVG 作用域，避免同名渐变和遮罩互相引用。
+    function prepareReplay(img) {
+      const variant = img.dataset.option || state.shape;
+      const svg = makeIcon(variant, annotationPalettes[state.color]);
+      svg.setAttribute('width', '100%');
+      svg.setAttribute('height', '100%');
+      const mask = document.importNode(find('#writingMask').content.querySelector('mask'), true);
+      svg.querySelector('defs').append(mask);
+      const pen = svg.querySelector('use[href="#curveInk"]');
+      pen.setAttribute('mask', 'url(#trace)');
+      const trace = mask.querySelector('path');
+      const annotation = svg.querySelector('.annotation');
+      const lines = annotation.querySelectorAll('g[stroke] > path');
+      const host = document.createElement('div');
+      host.className = 'playing';
+      host.setAttribute('aria-hidden', 'true');
+      host.attachShadow({ mode: 'open' }).append(svg);
+      img.replaceWith(host);
+      return {
+        restore() { host.replaceWith(img); },
+        draw(ms, reduced) {
+          const progress = (start, duration) => Math.min(1, Math.max(0, (ms - start) / duration));
+          const smooth = t => t * t * (3 - 2 * t);
+          const write = t => .75 * t + .25 * smooth(t);
+          const easeOut = t => 1 - (1 - t) ** 2;
+          const written = reduced ? 1 : write(progress(0, 480));
+          pen.setAttribute('opacity', reduced ? 1 : write(progress(0, 24)));
+          if (written === 1) pen.removeAttribute('mask');
+          else trace.setAttribute('stroke-dashoffset', 368 * (1 - written));
+          if (!reduced) drawCorner(svg, smooth(progress(340, 320)));
+          if (reduced) annotation.setAttribute('opacity', progress(0, 160));
+          else if (variant === 'reply') {
+            annotation.setAttribute('opacity', progress(460, 180));
+            const offset = -88 * (1 - progress(460, 340)) ** 3;
+            annotation.setAttribute('transform', 'translate(' + offset + ' 0)');
+          }
+          lines.forEach((line, i) => {
+            const start = 640 + i * 100;
+            const amount = reduced ? 1 : easeOut(progress(start, 180));
+            line.setAttribute('opacity', reduced ? 1 : easeOut(progress(start, 36)));
+            line.setAttribute('stroke-dasharray', (amount * (variant === 'reply' ? [48, 24] : [32, 14])[i]) + ' 64');
+          });
+        }
+      };
+    }
+
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)') ?? { matches: false };
+    let replayFrame = 0;
+    let previews = [];
+    function stopReplay() {
+      if (replayFrame) cancelAnimationFrame(replayFrame);
+      replayFrame = 0;
+      previews.forEach(view => view.restore());
+      previews = [];
+    }
+
+    find('#replay').addEventListener('click', () => {
+      stopReplay();
+      const reduced = reducedMotion.matches;
+      previews = Array.from(document.querySelectorAll('#annotations img'), prepareReplay);
+      const start = performance.now();
+      function frame(time) {
+        const ms = time - start;
+        if (ms >= (reduced ? 180 : 1020)) return stopReplay();
+        previews.forEach(view => view.draw(ms, reduced));
+        replayFrame = requestAnimationFrame(frame);
+      }
+      frame(start);
+    });
+
+    const player = find('#startup');
+    const animation = player.getAttribute('src');
+    const loaded = find('#loaded');
+    const simulate = find('#simulate');
+    const intro = find('#loaded .brand-intro');
+    const flight = find('#loaded .brand-flight');
+    const dock = find('#loaded .brand-mark');
+    const nameLabel = find('#loaded .brand-name');
+    const animated = () => !reducedMotion.matches && ['note', 'reply'].includes(state.shape);
+    let sceneFrame, sceneReplay;
+    function resetScene() {
+      if (sceneFrame) cancelAnimationFrame(sceneFrame);
+      sceneFrame = 0;
+      sceneReplay?.restore();
+      sceneReplay = null;
+      intro.hidden = true;
+      dock.parentElement.classList.remove('is-arriving');
+      nameLabel.classList.remove('is-revealing');
+    }
+    function drawIn(container) {
+      const start = performance.now();
+      sceneReplay = prepareReplay(container.querySelector('img'));
+      function frame(now) {
+        if (now - start >= 1020) {
+          sceneFrame = 0;
+          sceneReplay.restore();
+          sceneReplay = null;
+          return;
+        }
+        sceneReplay.draw(now - start, false);
+        sceneFrame = requestAnimationFrame(frame);
+      }
+      frame(start);
+    }
+    // 使用正式侧栏的落位和文字动画，目标位置按照缩略窗口实际尺寸测量。
+    function positionFlight() {
+      if (intro.hidden) return;
+      const box = intro.getBoundingClientRect();
+      const target = dock.getBoundingClientRect();
+      flight.style.setProperty('--dock-x', (target.left + target.width / 2 - box.left - box.width / 2) + 'px');
+      flight.style.setProperty('--dock-y', (target.top + target.height / 2 - box.top - box.height / 2) + 'px');
+      flight.style.setProperty('--dock-scale', target.width / flight.offsetWidth);
+    }
+    window.addEventListener('resize', positionFlight);
+    reducedMotion.addEventListener?.('change', resetScene);
+    flight.addEventListener('animationend', event => {
+      if (event.target !== flight || intro.hidden) return;
+      resetScene();
+      nameLabel.classList.add('is-revealing');
+    });
+    dock.addEventListener('mouseenter', () => {
+      if (animated() && intro.hidden && !sceneReplay) drawIn(dock);
+    });
+    simulate.addEventListener('click', () => {
+      resetScene();
+      const showApp = !player.hidden;
+      player.hidden = showApp;
+      loaded.hidden = !showApp;
+      if (showApp) player.removeAttribute('src');
+      else player.setAttribute('src', animation);
+      if (showApp && animated()) {
+        intro.hidden = false;
+        dock.parentElement.classList.add('is-arriving');
+        if (getComputedStyle(flight).animationName === 'brand-land') {
+          positionFlight();
+          drawIn(flight);
+        } else resetScene();
+      }
+      simulate.textContent = showApp ? '重新播放' : '模拟就绪';
+    });
+    render();
+  </script>
+</body>
+</html>

@@ -104,12 +104,13 @@ if ($nodeVersion.Major -lt 20) {
 }
 
 $electronExe = Join-Path $workspace 'node_modules\electron\dist\electron.exe'
+$koffiEntry = Join-Path $workspace 'node_modules\koffi\index.cjs'
 $tscCommand = Join-Path $workspace 'node_modules\.bin\tsc.cmd'
 $frontendEntry = Join-Path $workspace 'frontend\dist\index.html'
 $electronEntry = Join-Path $workspace 'electron-dist\main.js'
 $backendJar = Find-BackendJar
 
-if (-not (Test-Path -LiteralPath $electronExe) -or -not (Test-Path -LiteralPath $tscCommand)) {
+if (-not (Test-Path -LiteralPath $electronExe) -or -not (Test-Path -LiteralPath $tscCommand) -or -not (Test-Path -LiteralPath $koffiEntry)) {
     if ($NoInstall) {
         throw 'Node dependencies are missing. Run npm install, or rerun without -NoInstall.'
     }
@@ -144,6 +145,8 @@ function Test-Stale {
 # electron-dist/main.js without new IPC handlers silently keep running).
 $frontendStale = Test-Stale -SourcePaths @(
     (Join-Path $workspace 'frontend\src'),
+    (Join-Path $workspace 'resources\icon\icon.svg'),
+    (Join-Path $workspace 'frontend\public\favicon.svg'),
     (Join-Path $workspace 'frontend\index.html'),
     (Join-Path $workspace 'frontend\vite.config.ts'),
     (Join-Path $workspace 'frontend\tsconfig.json')
@@ -169,7 +172,7 @@ if ($CheckOnly) {
     if ($buildBackend) {
         throw "Backend jar is missing or older than backend sources. Run npm start or npm run build:backend. Expected under backend\target"
     }
-    Write-Host 'Drill Notebook startup check passed.' -ForegroundColor Green
+    Write-Host 'WorkbookLM startup check passed.' -ForegroundColor Green
     Write-Host "Workspace: $workspace"
     Write-Host "AppRoot:   $root"
     Write-Host "Frontend:  $frontendEntry"
@@ -192,7 +195,7 @@ function Stop-RunningApp {
         $isBackend = $p.CommandLine -and $p.CommandLine -like '*drill-notebook-backend*'
         $isAppShell = $p.ExecutablePath -and $p.ExecutablePath.StartsWith($electronPrefix, [System.StringComparison]::OrdinalIgnoreCase)
         if ($isBackend -or $isAppShell) {
-            Write-Host "Stopping running Drill Notebook process (PID $($p.ProcessId)) before rebuild" -ForegroundColor DarkGray
+            Write-Host "Stopping running WorkbookLM process (PID $($p.ProcessId)) before rebuild" -ForegroundColor DarkGray
             Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
         }
     }
@@ -263,7 +266,7 @@ if ($workerExe) {
 # and breaks require('electron').app. Clear it for the app process only.
 Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
 try {
-    Write-Host "Starting Drill Notebook with APP_ROOT=$root" -ForegroundColor Cyan
+    Write-Host "Starting WorkbookLM with APP_ROOT=$root" -ForegroundColor Cyan
     Write-Host 'Close the Electron window to stop the local Java backend.' -ForegroundColor DarkGray
     $electronArguments = @($workspace)
     if ($RemoteDebuggingPort -gt 0) { $electronArguments = @("--remote-debugging-port=$RemoteDebuggingPort", $workspace) }

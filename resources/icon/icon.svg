@@ -1,28 +1,61 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Drill Notebook">
-  <!--
-    Drill Notebook 品牌标识（母版）。
-    同一几何在三处出现：这里（应用图标 / favicon 母版）、frontend/public/favicon.svg（拷贝）、
-    frontend/src/components/BrandMark.tsx（侧栏内联）。改图形时三处同步。
-    PNG / ICO 由 `npm run build:icons` 从本文件渲染生成。
-  -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="WorkbookLM" width="512" height="512">
   <defs>
-    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#5b7cff"/>
-      <stop offset="1" stop-color="#2440c4"/>
+    <linearGradient id="signature" x1="0" y1="0" x2="1" y2="0">
+      <stop stop-color="#245fe5"/><stop offset=".42" stop-color="#137bcd"/><stop offset="1" stop-color="#06b18e"/>
     </linearGradient>
-    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff" stop-opacity="0.22"/>
-      <stop offset="0.55" stop-color="#ffffff" stop-opacity="0"/>
+    <linearGradient id="notePage" x1=".2" y1="0" x2=".98" y2=".54">
+      <stop stop-color="#2364e8"/><stop offset=".48" stop-color="#118dae"/><stop offset="1" stop-color="#05b695"/>
     </linearGradient>
+    <linearGradient id="tile" x1=".18" y1="0" x2=".78" y2="1">
+      <stop stop-color="#243f67"/><stop offset=".5" stop-color="#111d36"/><stop offset="1" stop-color="#060c1b"/>
+    </linearGradient>
+    <linearGradient id="rim" x1=".2" y1="0" x2=".7" y2="1">
+      <stop stop-color="#fff" stop-opacity=".46"/><stop offset=".45" stop-color="#fff" stop-opacity=".04"/><stop offset="1" stop-color="#101547" stop-opacity=".22"/>
+    </linearGradient>
+    <linearGradient id="spine" x1="0" y1="0" x2="1" y2="0">
+      <stop stop-color="#92abdc"/><stop offset=".16" stop-color="#c7daf9"/><stop offset=".37" stop-color="#f0f7ff"/><stop offset=".86" stop-color="#cfe1fa"/><stop offset="1" stop-color="#bdd5f3"/>
+    </linearGradient>
+    <linearGradient id="backCover" x1="0" y1="0.5" x2="1" y2="0.5">
+      <stop stop-color="#93aede"/><stop offset=".2" stop-color="#91afd9"/><stop offset=".89" stop-color="#a8c7ed"/><stop offset="1" stop-color="#c3dcff"/>
+    </linearGradient>
+    <linearGradient id="pages" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#657daa"/><stop offset=".42" stop-color="#aac2e2"/><stop offset=".7" stop-color="#f9fbff"/><stop offset=".75" stop-color="#e3edff"/><stop offset=".77" stop-color="#d0deef"/><stop offset="1" stop-color="#f6faff"/>
+    </linearGradient>
+    <linearGradient id="curlShade" x1=".18" y1=".27" x2=".6" y2=".96">
+      <stop stop-color="#31487e" stop-opacity=".23"/><stop offset="1" stop-color="#31487e" stop-opacity=".09"/>
+    </linearGradient>
+    <linearGradient id="roll" x1=".08" y1=".94" x2=".58" y2=".28">
+      <stop stop-color="#c8d5e9"/><stop offset=".88" stop-color="#fcfdff"/><stop offset="1" stop-color="#ffffff"/>
+    </linearGradient>
+    <path id="notebook" d="M66 35H191Q211 35 211 55V202Q211 221 192 221H63Q45 221 45 204V56Q45 35 66 35Z"/>
+    <linearGradient id="leaf" x1="0.2" y1="0.1" x2="0.7" y2="1">
+      <stop offset="0" stop-color="#ffffff"/><stop offset="0.5" stop-color="#fafcff"/><stop offset="1" stop-color="#eef6ff"/>
+    </linearGradient>
+    <path id="curveInk" d="M29 99C24 74 54 70 60 93C74 146 83 172 93 172C102 172 105 94 133 94C159 94 159 144 169 144C181 144 186 105 205 74Q208 68 209 74C203 132 194 174 169 174C144 174 141 124 133 124C124 124 124 203 93 203C62 203 43 152 29 99Z"/>
   </defs>
-  <rect width="512" height="512" rx="116" fill="url(#tile)"/>
-  <rect width="512" height="512" rx="116" fill="url(#sheen)"/>
-  <!-- 带折角的笔记页 -->
-  <path d="M178 108h122l64 64v202a30 30 0 0 1-30 30H178a30 30 0 0 1-30-30V138a30 30 0 0 1 30-30z" fill="#ffffff"/>
-  <path d="M300 108v34a30 30 0 0 0 30 30h34z" fill="#c9d6ff"/>
-  <!-- 两行笔记 -->
-  <rect x="196" y="206" width="120" height="20" rx="10" fill="#2f54eb"/>
-  <rect x="196" y="252" width="84" height="20" rx="10" fill="#2f54eb" fill-opacity="0.45"/>
-  <!-- 刷题勾选 -->
-  <path d="M206 338l38 36 68-80" fill="none" stroke="#2f54eb" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+  <g>
+    <rect width="256" height="256" rx="60" fill="url(#tile)"/>
+    <rect x="1" y="1" width="254" height="254" rx="59" fill="none" stroke="url(#rim)" stroke-width="2"/>
+  </g>
+  <g>
+    <use href="#notebook" fill="#0c1d59" opacity=".2" transform="translate(0 5)"/>
+    <use href="#notebook" fill="url(#backCover)"/>
+    <path fill="url(#pages)" d="M66 199H208V201Q208 217 192 217H65C57 217 54 215 54 211S57 199 65 199Z"/>
+    <path d="M109 35H191Q211 35 211 55V118H109Z" fill="#e2eafb"/>
+  </g>
+  <g class="annotation">
+    <path d="M140 38H191Q208 38 208 55V116H140Z" fill="url(#notePage)"/>
+    <g fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round">
+      <path d="M162 51H194"/>
+      <path d="M180 66H194"/>
+    </g>
+  </g>
+  <g>
+    <path class="front-page" fill="url(#leaf)" d="M66 35L137 35C146 57 178 79 211 92V188Q211 206 193 206H62C51 206 46 209 48 214Q45 210 45 204V56Q45 35 66 35Z"/>
+    <path fill="url(#spine)" d="M66 35H70V206H62C51 206 46 209 48 214Q45 210 45 204V56Q45 35 66 35Z"/>
+    <path stroke="#89a8d6" stroke-opacity=".5" stroke-width="1.4" d="M70 35V206"/>
+    <path class="curl-shadow" fill="url(#curlShade)" d="M137 35C146 57 178 79 211 92C191 88 162 98 143 98Q123 97 130 73Z"/>
+    <path class="curl" fill="url(#roll)" d="M137 35C146 57 178 79 211 92C191 87 173 88 157 91Q127 95 132 71Q137 46 137 35Z"/>
+    <use class="brand-ink" href="#curveInk" transform="translate(66.5 54) scale(.604 .63)" fill="url(#signature)"/>
+  </g>
 </svg>

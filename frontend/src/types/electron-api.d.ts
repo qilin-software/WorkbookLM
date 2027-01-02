@@ -1,6 +1,8 @@
 interface AssistantWindowState { visible: boolean; running: number; pending: number; fixed: boolean }
 
 interface ElectronApi {
+  /** 主窗口已显示且本次是首次交接时返回 true。 */
+  firstScreenReady?: () => Promise<boolean>;
   update?: import('../../../electron/update-types').AppUpdaterApi;
   backend: {
     getBaseUrl: () => Promise<string>;

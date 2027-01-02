@@ -1,5 +1,5 @@
 /* =====================================================================
-   Drill Notebook 视觉系统（v0.6）
+   WorkbookLM 视觉系统（v0.6）
    §1 设计令牌（明 / 暗同源）  §2 Arco 令牌桥接  §3 基础与 Arco 微调
    §4 应用壳层  §5 页面原语  §6 题库 / 练习 / 背诵  §7 知识点
    §8 编辑器与附件  §9 设置 / 数据 / Embedding  §10 AI 助手
@@ -283,8 +283,7 @@ button, input, textarea, select { font: inherit; }
 
 /* 品牌行 */
 .brand { display: flex; align-items: center; gap: 10px; height: var(--topbar-h); padding: 0 16px; border-bottom: 1px solid color-mix(in srgb, var(--line) 80%, transparent); }
-.brand-mark { display: grid; flex: 0 0 auto; width: 32px; height: 32px; place-items: center; border-radius: 9px; box-shadow: var(--shadow-xs); }
-.brand-mark-svg { display: block; border-radius: inherit; }
+.brand-mark { display: grid; flex: 0 0 auto; width: 32px; height: 32px; place-items: center; border-radius: 23.44%; box-shadow: var(--shadow-xs); }
 .brand-name { overflow: hidden; color: var(--text-strong); font-size: 15px; font-weight: 700; letter-spacing: -.01em; text-overflow: ellipsis; white-space: nowrap; }
 .arco-layout-sider-collapsed .brand { justify-content: center; padding: 0; }
 

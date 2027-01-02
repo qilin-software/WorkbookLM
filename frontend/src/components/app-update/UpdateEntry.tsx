@@ -1,5 +1,6 @@
 import { CircleArrowUp, LoaderCircle } from 'lucide-react';
 import { BrandMark } from '../BrandMark';
+import { PRODUCT_NAME } from '../../lib/brand';
 import { updateAction, useAppUpdate } from './AppUpdateProvider';
 
 export function UpdateEntry(): JSX.Element | null {
@@ -17,6 +18,6 @@ export function UpdateStartupView(): JSX.Element {
   const { state } = useAppUpdate();
   const phase = state?.progress.phase;
   const caption = phase && ['downloading', 'verifying', 'preparing', 'blocked', 'restarting'].includes(phase)
-    ? '正在完成启动更新，完成后会自动重新打开。' : state?.checking ? '正在检查启动更新…' : '正在准备 Drill Notebook…';
-  return <div className="update-startup" role="status" aria-live="polite"><BrandMark size={56} /><h2>Drill Notebook</h2><p><LoaderCircle size={16} className="update-spin" />{caption}</p></div>;
+    ? '正在完成启动更新，完成后会自动重新打开。' : state?.checking ? '正在检查启动更新…' : `正在准备 ${PRODUCT_NAME}…`;
+  return <div className="update-startup" role="status" aria-live="polite"><BrandMark size={56} /><h2>{PRODUCT_NAME}</h2><p><LoaderCircle size={16} className="update-spin" />{caption}</p></div>;
 }

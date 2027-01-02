@@ -1,20 +1,27 @@
-# Drill Notebook 架构说明
+# WorkbookLM 架构说明
 
-当前仓库实现层面的架构边界；若与代码冲突，以代码为准。
+当前版本为 [WorkbookLM v0.8.5](v0.8.5-features.md)。产品从 Drill Notebook 更名并更换图标，保留旧版更新器使用的应用 ID、文件名和原有便携数据目录。
 
 ## 1. 进程与通信
 
 | 进程 | 技术 | 职责 |
 |---|---|---|
-| Electron Main | Node | 窗口、菜单、便携路径、单实例、spawn Java、生命周期、唯一更新状态与保存 / 退出协调 |
-| Renderer | React 18 + TS + Vite + Arco | 全部 UI；通过 `window.api` 与主进程交互；HTTP 访问后端 |
+| Electron Main | Node.js、Koffi 与 Win32 | 窗口、启动翻页的原生合成、菜单、便携路径、单实例、启动 Java、更新与退出协调 |
+| Renderer | React 18 + TS + Vite + Arco | 主界面、独立助手与品牌开场。通过 `window.api` 调用主进程，通过 HTTP 访问后端 |
 | Backend | Spring Boot + SQLite | 领域 API：题库、练习会话、导入导出辅助、计划、SRS、AI 代理与会话 |
 | Portable Updater | Rust + Win32 | 仅更新事务期间运行，等待应用退出、备份 / 替换程序和停机数据库、重启与恢复 |
 
 - 后端绑定 **`127.0.0.1`**，端口由启动参数/协商文件决定（见 `electron/java-bridge.ts`）。  
 - 渲染进程 **不直连** 用户 AI 厂商密钥所在的业务逻辑：由后端代发。  
 - 单实例锁在 `setupPortablePaths()` 重定向 `userData` 后、`app.whenReady()` / Java 启动前申请，范围为同一便携数据目录。未获锁的进程直接退出，不注册共享临时目录的退出清理。
-- 主实例收到 `second-instance` 时恢复最小化 / 隐藏窗口并聚焦；后端尚未启动完成时只记录唤起请求，窗口创建后兑现，不重复启动后端。锁随主进程退出释放，不提前释放后再清理资源。
+- 主实例收到 `second-instance` 时恢复最小化或隐藏的窗口并聚焦。首屏就绪前只记录唤起请求，避免重复启动后端。锁随主进程退出释放。
+- 等待页 `resources/icon/startup.html` 只使用本地 SVG 和 CSS，每 900 ms 翻一页，无 preload，不参与更新握手。Windows 的 192 × 192 DIP Electron 窗口只在离屏绘制。其他平台使用支持鼠标穿透的 `showInactive()`。
+- 在 Windows 上，`electron/startup-layer.ts` 通过 Koffi 调用 Win32 `UpdateLayeredWindow`，将离屏帧的预乘 BGRA 像素按实际尺寸写入位图。首帧需满足中央有内容、四角透明，之后的空帧和不透明矩形也会跳过。原生窗口不激活、允许鼠标穿透，不使用系统边框或整窗投影。
+- 关闭启动页时释放窗口、位图和设备上下文。原生模块不可用、加载失败或绘制失败时跳过翻页，继续启动主窗口。
+- 主进程收到 `ready-to-show` 和来自主窗口的可信 `app:first-screen` 后显示主窗口，销毁启动页，再应答首次显示成功。启动更新的检查和进度也可作为首屏。若通知缺失，主窗口创建 10 秒后自动显示。重新加载页面时跳过开场。
+- `useBrandIntro` 在主窗口显示、启动更新结束后播放图标动画。`SidebarBrand` 测量左上角图标的实际位置。图标到达后，展开的侧栏用 660 ms 从左到右显出名称。点击、按键或滚动可直接跳过，悬停只重播图标。
+- 偏好 `ui.startupAnimation` 默认开启，只控制主界面开场。系统要求减少动态效果时显示静态书页和图标。
+- 在后端健康检查完成前退出，主进程会中止轮询并停止刚启动的 JVM。健康检查完成后，正常退出与更新退出仍沿用各自的停止流程。
 - 主窗口最小尺寸为 `600×480`（PR #82 从 `1100×720` 下调），配合 `app.css` 移除 `body` 的 `min-width: 1100px` 限制与 `<= 820px` 半屏响应式规则，支持 1280–1920 常见分辨率的半屏分屏。
 
 ## 2. 前端分层
@@ -22,14 +29,17 @@
 ```
 pages/          路由页面（题库、刷题、背题、知识点、错题、日历、笔记、设置）
 pages/knowledge/  知识点 v0.5 重构子目录：KnowledgeLibraryView（库总览）/ KnowledgeItemCard（卡片）/ KnowledgeFullCardView（单卡全屏）
-components/     复用 UI（AI 侧栏、导出、高级选题、编辑器、计划弹窗、AiSummaryModal、TodayQueuePanel、DayQueueSessionBar…）
+components/     复用 UI（侧栏品牌、独立 AI 助手、导出、高级选题、编辑器、计划弹窗、AiSummaryModal、TodayQueuePanel、DayQueueSessionBar…）
 components/editor/  TipTap 编辑器扩展：MathBlock / MermaidBlock / MarkdownBlock / QuestionBlock / **FileBlock（附件预览与图片对齐）/ VideoBlock（视频嵌入三视图）/ textAlign（段落与标题对齐）** + `preview/`（ImagePreview / DocxPreview / PdfPreview / DownloadOnlyPreview）
 stores/         Zustand（主题、AI 开关、页面上下文、复习会话、笔记本专注/全屏模式等）
 lib/            API 客户端、导入导出、复习/计划算法、dayQueueSession、knowledgeApi、mermaidTheme、planProgress、sessionPrefs、**viewState（界面状态记忆）**、**practiceProgress（常规练习进度持久化与恢复）**、**attachments（上传/列表/删除）、videoEmbed（YouTube/Bilibili URL 解析）**、工具
 hooks/          如 useRegisterPageContext（避免 setState 死循环）、useReviewSession、**useViewState（切片读取 / 去重写入 / 切库不清空）**
-styles/app.css  设计令牌（明暗同源）+ Arco 变量桥接 + 壳层 / 页面 / 编辑器 / AI 侧栏样式 + 工作台几何契约（DESIGN.md）
-components/BrandMark.tsx  品牌标识（与 resources/icon/icon.svg、public/favicon.svg 同一几何；`npm run build:icons` 生成 icon.png / icon.ico）
+styles/app.css  设计令牌（明暗同源）+ Arco 变量桥接 + 壳层 / 页面 / 编辑器 / 助手样式 + 工作台几何契约（DESIGN.md）
+components/BrandMark.tsx  内联 resources/icon/icon.svg，按实例隔离渐变与书写蒙版
+components/SidebarBrand.tsx  处理首屏交接、开场落位、品牌名展开与悬停重播
 ```
+
+`npm run build:icons` 用 Electron 渲染 `icon.png` 和多尺寸 `icon.ico`。16、20、24 像素使用 `frontend/public/favicon.svg` 的单行批注版，其他尺寸使用 `resources/icon/icon.svg`。
 
 ### 2.1 主题
 
@@ -67,7 +77,8 @@ AI 助手自 v0.8 起是独立系统窗口：主进程维护唯一的助手窗�
 - **读**：`readViewState()` / `readPageSlice(page)` / `readLastRoute()`，先与存储原文比对再解析（模块内缓存，7 个页面共用一次 `JSON.parse`），并把未落盘的待写入补丁叠加上去，因此同一渲染内读到的永远是最新值。  
 - **写**：`persistViewState(page, partial)` 按页浅合并 + JSON 去重 + 300ms 尾部防抖；`recordRoute(pathname)` 只接受侧栏白名单路径，并把 `/quiz`、`/memorize` 折叠为 `/practice`；`pagehide` / `beforeunload` 调 `flushViewState()` 兜底。  
 - **容错**：`normalizeViewState` 永不抛错——损坏 JSON、未知页名、非正整数 id、越界枚举一律丢弃；勾选列表按 `IdSet`/`KeySet` 编码（整库勾选 → `all` 哨兵），上限 500 id / 200 key / 4 个作用域。作用域图另存 `recent`（旧→新，封顶 4 条）：数字型 key 在对象里只会按升序枚举，光靠键序表达不了「最近用过」，所以淘汰时按 `recent` 从旧到新出局、且永不淘汰正在写入的那个库。超预算先截断后放弃写入。  
-- **视图与练习进度分开保存**。`ui.viewState.v1` 不保存密码、笔记脏缓冲、`answerStates`、SM-2 会话内去重表或进行中的会话。今日队列仍用 sessionStorage 的 `drill.dayQueueSession`。常规进度由 `lib/practiceProgress.ts` 独立管理。背题、背知识点分别沿用 `drill.study.progress.v1`、`drill.knowledge.progress.v1`，完成后关闭弹窗或结束背诵时清除对应进度。
+- **视图与练习进度分开保存**。`ui.viewState.v1` 不保存密码、笔记编辑缓冲或练习会话。今日队列仍用 sessionStorage 的 `drill.dayQueueSession`。常规进度由 `lib/practiceProgress.ts` 独立管理。
+- **背诵按练习保存**。背题和背知识点分别用 `drill.study.progress.v1`、`drill.knowledge.progress.v1` 作为前缀，索引后缀为 `.sessions`。每份快照保留各次评分、揭示状态和选择，兼容旧版单份快照。三类练习按保存时间一起列在「后台任务」。
 - **刷题按轮保存**。localStorage 的 `drill.quiz.sessions.v1` 记录活动会话和各轮摘要。「后台任务」从摘要列出暂停的练习。每轮的题目、队列、题号和已判结果写入 `drill.quiz.progress.v1.<sessionId>`，未提交的选项和文字按队列条目 `entryId` 写入 `drill.quiz.drafts.v1.<sessionId>`，主密码只留在页面内存。旧版单轮快照沿用 `drill.quiz.progress.v1` 原键直到该轮结束。
 - **切换与恢复**。常规刷题和题库手选入口可续答，手选按最终题序保存。错题再练、日历计划、今日队列和自动开始的练习与常规进度隔离。切换题库会保留原练习。后端重启后，首次续答通过 [`submit`](api-contracts.md#22-刷题与错题) 校验原题目清单并重建内存会话，继续使用 SQLite 中同一 `session_id` 的作答记录。
 - **返回与重新开始**。「返回」按队列条目的 `entryId` 统计尚未提交的题目。若有未答题，选择保留时先保存草稿和进度，再清空索引中的活动会话指针，刷新后停在选题页。选择不保留、全部答完后返回、在后台结束或完成后关闭推荐弹窗只清对应一轮。「重新开始」按原题序创建新会话，新进度保存成功后才移除旧快照和草稿。
@@ -118,11 +129,12 @@ AI 助手自 v0.8 起是独立系统窗口：主进程维护唯一的助手窗�
 
 ### 3.2 后台会话派发（v0.7.2）
 
-- v2 聊天由 `SessionDispatchService` 持有执行任务，浏览器 SSE 只订阅；切页、收起侧栏、刷新和断开订阅不取消任务。停止必须显式调用，并核对当前 requestId，避免迟到请求误伤新轮。
+- v2 聊天由 `SessionDispatchService` 持有执行任务，浏览器 SSE 只订阅；切页、收起助手窗口、刷新和断开订阅不取消任务。停止必须显式调用，并核对当前 requestId，避免迟到请求误伤新轮。
 - `SessionCreateTool` / `SessionSendTool` 先受理后异步运行，正常会话无创建者标签。同会话 FIFO、跨会话并行；当前配置在受理时冻结，开始执行时获取最新目标历史，复用现有加密、用量、标题与轮次结算。
 - 进程最多持有 64 项任务，执行线程与 8 个上游请求许可分开；`read_session` 的有界等待不持有上游许可。同一派发链共享时间、输出与工具预算，输出预留和阶段/执行计数原子更新，禁止向自身或祖先会话派发。
 - 工具派发在 SQLite 保存幂等收据，待发正文及配置只在内存；人工队列另以 `ChatPendingRepository` 加密保存请求体、配置引用及暂停状态。失败/停止取消工具待发，保留人工待发并暂停，其他会话独立继续。重启只恢复未执行人工内容为暂停状态，不重放已开始或交付未知的内容。
 - 插话经 `SessionExecution` 在下一次模型请求边界领取，不中止当前输出或工具，沿用本轮预算。最终响应结束时也检查已经受理的补充；送达未知不自动重试。接收后的独立用户补充由 `ChatSupplement` 参与历史、上下文、跨会话查阅和导出，按正文偏移保留原回复顺序。
+- v0.8.5 的插话在确认接收时一并保存正文偏移与 `processPosition`，记录当时的工具、过程段、压缩和思考位置。渲染和恢复时据此将后续步骤排在插话下方。旧记录只按正文偏移分段。详见[会话契约](api-contracts.md#34-会话与历史)。
 
 ### 3.3 学习资料读取、新增与修改（v0.7.3，v0.8.2 笔记检索增强）
 
@@ -169,16 +181,17 @@ schema 22 的步骤、检查点和租约位于便携数据库。编辑、清理�
 
 ## 4. 导入 / 导出
 
-- **导入**：Markdown 解析器、PDF 服务（规则 + AI 兜底）、JSON 等，见 `docs/reference/import-formats.md`；知识点 Markdown 导入见 `docs/reference/knowledge-point-import.md`。  
-- **导出**：前端 `lib/export.ts` + 页面 `ExportActions`；题库/笔记/错题/会话等。  
-- **导出格式 round-trip**（v0.1.0+）：题库导出的叙述式 `.md`（`### 颜干` + `**答案：**` + `---` 分隔）可再走「导入 Markdown」入口导回，由 `ExportMarkdownParser` 解析，无需手动改成 frontmatter 格式。详见 `docs/reference/import-formats.md` §3。  
+- 导入题目和知识点前可预览、勾选并确认，详见[题目导入说明](../reference/import-formats.md)与[知识点导入说明](../reference/knowledge-point-import.md)。
+- 前端 `lib/export.ts` 与 `ExportActions` 负责导出。题库、错题本的题目 JSON 可再次导入，笔记支持导出结构化页面，助手会话使用 JSON 文件类型。笔记和会话与题目使用不同的数据结构。
+- `ExportMarkdownParser` 识别题库导出的叙述式 Markdown，支持将题目标题与完整题干分别导回。
 - **AI 总结知识点**（v0.5）：双角色快照 + 三条总结路径，见 `docs/reference/ai-summary.md`。
 
 ## 5. 便携与打包
 
-- 开发：未打包时默认在工作区旁建立便携数据根（`APP_ROOT`，不入库）。  
-- 生产：`electron/paths.ts` 将 userData/cache/temp 指到可执行文件旁。  
-- 发行包由 `.github/workflows/release-portable.yml` 构建发布，本地 `package-portable.ps1` 可生成不发布的验证包。前后端业务全量测试作为本地发布前门禁；云端检查版本、发布说明和发布配置，进行类型检查、编译并生成内嵌 JRE、更新 helper、应用目录、程序清单、ZIP 与 SHA-256。后端使用 `-DskipTests package`，继续使用 Pre-release。操作见 [README §4.3](../../README.md#43-云端便携发布)，JRE 与更新材料见 [jlink.md](../jlink.md)。
+- `electron/paths.ts` 优先使用明确指定的 `APP_ROOT`。开发默认使用工作区下的 `runtime-portable/`，便携包默认使用可执行文件所在目录。用户数据、缓存和临时文件位于该目录内。
+- [预发行工作流](../../.github/workflows/release-portable.yml)和[本地便携打包](../../scripts/package-portable.ps1)默认版本为 v0.8.5。发布前在本地完成业务全量测试。工作流检查版本、说明和发布配置，编译前端、Electron、Java 17 后端与 Rust 更新助手，生成内嵌 JRE、程序清单、ZIP 与 SHA-256。后端使用 `-DskipTests package`。
+- `resources/icon/startup.html` 与主进程一起进入 `app.asar`。Windows x64 的 `koffi.node` 解包至 `resources/app.asar.unpacked/node_modules/@koromix/koffi-win32-x64/win32_x64/`。打包后检查该组件和 `resources/icon/` 下的 ICO、PNG，任一缺失或为空则停止。
+- Release 标题使用 WorkbookLM。保留 `com.drillnotebook.app`、`Drill Notebook.exe`、`Drill-Notebook-<版本>-win-x64-portable.zip` 及同名校验文件，便于旧版继续升级。详见 [README §4.3](../../README.md#43-云端便携发布)和 [JRE 打包说明](../jlink.md)。
 
 ### 5.1 软件内更新（v0.8.0，已实现）
 
@@ -198,7 +211,7 @@ Rust helper 验证事务和 Win32 进程身份，等待 Electron 与 JVM 都退�
 
 - 前端：Vitest（`frontend` 内 `*.test.ts` / `*.test.tsx`，如 `AiSummaryModal.test.tsx`、`TodayQueuePanel.urgency.test.ts`、`dayQueueSession.test.ts`、`studyPlan.test.ts`、`sessionCurve.test.ts`、`viewState.test.ts`、`practiceProgress.test.ts`、`QuizPage.test.tsx`、`ShortcutRecorder.test.tsx`、`textAlign.test.tsx`、`FileBlock.test.tsx` 等）。
 - 后端：JUnit（`backend/src/test`，含 `KnowledgePointSummaryServiceTest`、`AiServiceSummarizeTest`、`KnowledgePointOriginalRepositoryTest`、`KnowledgePointControllerSummaryTest`、`ReviewRepositorySyncTest`、`ReviewServiceWireTest`、`CompletionSyncServiceTest`、`TodayQueueServiceTest`、`StudyPlanServiceTest`、`ContextManagementTest`、`ContextCompactionChatPathTest` 等）。
-- 脚本与 Electron：`npm run test:electron`（`scripts/test-electron-main.mjs` 含单实例、窗口协作与主窗口最小尺寸校验 + `scripts/test-app-updater.mjs`）、`scripts/smoke-mvp.ps1`、`scripts/portable-audit.ps1`、`scripts/mvp-test.ps1`（v0.5+ 后端核心接口冒烟）、`scripts/seed-test-bank.py`（Python 造题种子）。
+- 脚本与 Electron：`npm run test:electron`（`scripts/test-electron-main.mjs` 含单实例、启动翻页、首屏交接、窗口协作与主窗口最小尺寸校验 + `scripts/test-app-updater.mjs`）、`scripts/smoke-mvp.ps1`、`scripts/portable-audit.ps1`、`scripts/mvp-test.ps1`（v0.5+ 后端核心接口冒烟）、`scripts/seed-test-bank.py`（Python 造题种子）。
 - 更新：`test-app-updater.mjs`、`updater/` 单元、`test-portable-updater.mjs` 原生专项、`test-app-update-desktop.mjs` 完整应用专项；最后一项使用实际 Electron / renderer / JAR / JRE 和独立 `temp/` 包，验证更新与恢复，不修改用户安装目录。运行入口见[测试规范](../test/TESTING_GUIDELINES.md)。
 
 ## 7. 版本演进（git 摘要）
@@ -220,6 +233,8 @@ Rust helper 验证事务和 Win32 进程身份，等待 Electron 与 JVM 都退�
 | v0.8.0 | 独立 AI 助手窗口（固定、置顶、双击改名、引用/重新生成）与软件内便携更新（Rust helper + 清单校验 + 停机备份恢复）；schema 18 |
 | v0.8.1 | 失败自动重连、会话内逐轮跳转刻度、助手模型选择持久化、设置与日历页面上下文适配 |
 | v0.8.2 | 笔记混合检索接入资料工具、联网搜索与网页读取工具、原地重试与会话独立选模、实际主请求上下文统计与逐请求详情；schema 19–21 |
-| v0.8.3（预发行准备，插队于 v0.9 之前） | 统一上下文管理与窗口阈值自动压缩（continuation-v3 摘要正文契约）、实时流式与回答过程时间线、缓存用量缺失推断口径（schema 22）；并纳入 PR #82 的 5 项急迫修复：主窗口 `600×480` 半屏适配、刷题题号/按 `entryId` 持久标红/下一题按钮与快捷键、Esc 快捷键按作用域可录制、常规练习进行中进度持久化与恢复、编辑器段落/标题/图片左中右对齐（「优化 AI 兜底」有意延后） |
+| v0.8.3 | 统一上下文管理与窗口阈值自动压缩（continuation-v3 摘要正文契约）、实时流式与回答过程时间线、缓存用量缺失推断口径（schema 22）；并纳入 PR #82 的 5 项急迫修复：主窗口 `600×480` 半屏适配、刷题题号/按 `entryId` 持久标红/下一题按钮与快捷键、Esc 快捷键按作用域可录制、常规练习进行中进度持久化与恢复、编辑器段落/标题/图片左中右对齐（「优化 AI 兜底」有意延后） |
+| v0.8.4 | 网格导航、自定义快捷键、智能导入、预览与后台任务。沿用 schema 22 |
+| v0.8.5 | WorkbookLM 更名换标、透明翻页和品牌开场、单题编辑与可选标题、多份练习续答、统一背诵导航、结构化 JSON 导出与按插话位置接续回答。升级至 schema 23 |
 
 更细提交说明用：`git log --oneline`。

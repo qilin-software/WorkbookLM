@@ -152,9 +152,18 @@ class SmartQuestionParserTest {
         assertTrue(result.errors().stream().anyMatch(e -> e.contains("第 2 题") && e.contains("截断")));
         verifyNoInteractions(ai);
     }
+
     @Test
     void cetPaperSeparatesListeningChoicesReadingPassagesAndTranslation() throws Exception {
-        try (var stream = getClass().getResourceAsStream("/fixtures/六级真题.md")) {
+        // 干净检出始终跑模拟卷。本地另有原卷时，对同一组边界再验证一次。
+        checkCetLayout("/fixtures/pdf/cet-layout.txt");
+        String localPaper = "/fixtures/六级真题.md";
+        if (getClass().getResource(localPaper) != null) checkCetLayout(localPaper);
+    }
+
+    private void checkCetLayout(String resource) throws Exception {
+        try (var stream = getClass().getResourceAsStream(resource)) {
+            assertNotNull(stream, resource);
             String text = new String(stream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
             when(pdf.extract(any())).thenReturn(text);
             var result = parser.parse("pdf", "auto", "AQ==", null, null);

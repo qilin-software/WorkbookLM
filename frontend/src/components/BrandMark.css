@@ -1,0 +1,41 @@
+.brand-mark-svg { display: block; flex: none; }
+
+/* 书写混合 75% 匀速和 25% smoothstep。340ms 时笔锋经过第二个谷底，纸角开始抬起。 */
+.brand-mark-svg.is-drawing {
+  --write-time: 480ms;
+  --page-turn: 320ms cubic-bezier(.333333, 0, .666667, 1) 340ms backwards;
+}
+/* 收笔就移除蒙版，让小尺寸的 W 保持母版的边缘。 */
+.brand-mark-svg.is-drawing .brand-ink { animation: brand-mask var(--write-time) backwards; }
+.brand-mark-svg.is-drawing mask path { animation: brand-write var(--write-time) cubic-bezier(.333333, .25, .666667, .75) both; }
+/* 内页始终在白纸下。纸面、阴影和卷边沿同一条曲线打开，自然露出底色。 */
+.brand-mark-svg.is-drawing .front-page { animation: brand-sheet var(--page-turn); }
+.brand-mark-svg.is-drawing .curl-shadow { animation: brand-shadow var(--page-turn); }
+.brand-mark-svg.is-drawing .curl { animation: brand-corner var(--page-turn); }
+.brand-mark-svg.is-drawing .annotation g path {
+  --stroke: 32;
+  stroke-dasharray: var(--stroke) 64;
+  animation: brand-line 180ms cubic-bezier(.333333, .666667, .666667, 1) 640ms backwards;
+}
+.brand-mark-svg.is-drawing .annotation g path:last-child { --stroke: 14; animation-delay: 740ms; }
+
+@keyframes brand-mask { from, to { mask-image: var(--brand-mask); } }
+@keyframes brand-write {
+  from { stroke-dashoffset: 368; opacity: 0; }
+  5% { opacity: 1; }
+  to { stroke-dashoffset: 0; }
+}
+@keyframes brand-sheet {
+  from { d: path("M66 35L191 35C204.33 35 211 41.67 211 55V188Q211 206 193 206H62C51 206 46 209 48 214Q45 210 45 204V56Q45 35 66 35Z"); }
+}
+@keyframes brand-shadow {
+  from { d: path("M191 35C204.33 35 211 41.67 211 55C211 41.67 204.33 35 191 35Q191 35 191 35Z"); }
+}
+@keyframes brand-corner {
+  from { d: path("M191 35C204.33 35 211 41.67 211 55C211 41.67 204.33 35 191 35Q191 35 191 35Q191 35 191 35Z"); }
+}
+@keyframes brand-line {
+  from { stroke-opacity: 0; stroke-dashoffset: var(--stroke); }
+  20% { stroke-opacity: 1; }
+  to { stroke-dashoffset: 0; }
+}

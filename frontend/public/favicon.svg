@@ -1,20 +1,38 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Drill Notebook">
-  <!-- 拷贝自 resources/icon/icon.svg（母版），改图形时同步 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="WorkbookLM" width="24" height="24">
   <defs>
-    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#5b7cff"/>
-      <stop offset="1" stop-color="#2440c4"/>
+    <linearGradient id="signature" x1="0" y1="0" x2="1" y2="0">
+      <stop stop-color="#1f56db"/><stop offset=".45" stop-color="#106ec4"/><stop offset="1" stop-color="#00977f"/>
     </linearGradient>
-    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff" stop-opacity="0.22"/>
-      <stop offset="0.55" stop-color="#ffffff" stop-opacity="0"/>
+    <linearGradient id="notePage" x1=".2" y1="0" x2=".98" y2=".54">
+      <stop stop-color="#2364e8"/><stop offset=".48" stop-color="#118dae"/><stop offset="1" stop-color="#05b695"/>
+    </linearGradient>
+    <linearGradient id="tile" x1=".18" y1="0" x2=".78" y2="1">
+      <stop stop-color="#243f67"/><stop offset=".5" stop-color="#111d36"/><stop offset="1" stop-color="#060c1b"/>
+    </linearGradient>
+    <linearGradient id="rim" x1=".2" y1="0" x2=".7" y2="1">
+      <stop stop-color="#fff" stop-opacity=".46"/><stop offset=".45" stop-color="#fff" stop-opacity=".04"/><stop offset="1" stop-color="#101547" stop-opacity=".22"/>
+    </linearGradient>
+    <path id="notebookSmall" d="M62 32H195Q216 32 216 53V202Q216 224 194 224H62Q40 224 40 202V54Q40 32 62 32Z"/>
+    <linearGradient id="leaf" x1="0.2" y1="0.1" x2="0.7" y2="1">
+      <stop offset="0" stop-color="#ffffff"/><stop offset="0.5" stop-color="#fafcff"/><stop offset="1" stop-color="#eef6ff"/>
     </linearGradient>
   </defs>
-  <rect width="512" height="512" rx="116" fill="url(#tile)"/>
-  <rect width="512" height="512" rx="116" fill="url(#sheen)"/>
-  <path d="M178 108h122l64 64v202a30 30 0 0 1-30 30H178a30 30 0 0 1-30-30V138a30 30 0 0 1 30-30z" fill="#ffffff"/>
-  <path d="M300 108v34a30 30 0 0 0 30 30h34z" fill="#c9d6ff"/>
-  <rect x="196" y="206" width="120" height="20" rx="10" fill="#2f54eb"/>
-  <rect x="196" y="252" width="84" height="20" rx="10" fill="#2f54eb" fill-opacity="0.45"/>
-  <path d="M206 338l38 36 68-80" fill="none" stroke="#2f54eb" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+  <g>
+    <rect width="256" height="256" rx="60" fill="url(#tile)"/>
+    <rect x="1" y="1" width="254" height="254" rx="59" fill="none" stroke="url(#rim)" stroke-width="2"/>
+  </g>
+  <g>
+    <use href="#notebookSmall" fill="#a8c4e9"/>
+    <path d="M100 32H195Q216 32 216 53V111H100Z" fill="#e2eafb"/>
+  </g>
+  <g>
+    <path d="M128 33H190Q215 33 215 56V112H128Z" fill="url(#notePage)"/>
+    <path stroke="#fff" stroke-width="10.5" stroke-linecap="round" d="M162 56H195"/>
+  </g>
+  <g>
+    <path fill="url(#leaf)" d="M62 32H126Q146 67 216 89V186Q216 208 194 208H60Q48 208 44 214Q40 210 40 202V54Q40 32 62 32Z"/>
+    <path d="M62 32V208H60Q48 208 44 214Q40 210 40 202V54Q40 32 62 32Z" fill="#c7daf5"/>
+    <path d="M126 32Q146 67 216 89Q196 86 146 91Q116 94 124 63Z" fill="#b5c8e7"/>
+    <path d="M70 104C65 87 86 81 91 97C101 135 104 156 109 156C116 156 116 99 136 99C154 99 157 141 163 141C171 141 183 104 198 98Q204 96 203 104C197 137 184 168 163 168C145 168 140 127 136 127C131 127 130 185 109 185C88 185 80 144 70 104Z" fill="url(#signature)"/>
+  </g>
 </svg>

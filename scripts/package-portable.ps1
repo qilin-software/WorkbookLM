@@ -3,7 +3,7 @@
 param(
     [switch]$Rebuild,
     [ValidatePattern('^v?[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?\z')]
-    [string]$Version = '0.8.4'
+    [string]$Version = '0.8.5'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -68,6 +68,7 @@ if (-not (Test-Path -LiteralPath (Join-Path $unpacked 'Drill Notebook.exe'))) {
     throw "electron-builder completed but dist\win-unpacked\Drill Notebook.exe is missing."
 }
 
+# WorkbookLM 仍用旧版更新器能识别的 ZIP 文件名。
 $zip = Join-Path $workspace ("dist\Drill-Notebook-$Version-win-x64-portable.zip")
 Invoke-Checked 'node' @('scripts/generate-update-metadata.mjs', '--directory', $unpacked, '--version', $Version)
 Compress-Archive -Path (Join-Path $unpacked '*') -DestinationPath $zip -CompressionLevel Optimal -Force
